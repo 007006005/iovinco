@@ -26,6 +26,12 @@ export const config = {
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
+        // Profilo dedicato agli account con token Facebook (livello massimo)
+        facebookAccountProfile: {
+            maxLevel: true,
+            spawnMass: 402,
+            targetMass: 402,
+        },
         skin: {
             // Lista completa skin disponibili nel gioco
             names: [
