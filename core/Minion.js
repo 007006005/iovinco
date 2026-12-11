@@ -635,6 +635,4 @@ export class Minion {
             buffer.writeUInt8(buffer.readUInt8(i) ^ key >>> (i % 4 * 8) & 255, i);
         return buffer;
     },
-```[cite: 11]
 
-Aggiorna `core/Minion.js` e `utils/helper.js`, fai push su `main` e verifica su Render che l'errore `byteLength` scompaia dopo `Client Disconnected!`.
