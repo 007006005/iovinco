@@ -150,6 +150,12 @@ export class Minion {
       logActiveBotsCount();
     }
   }
+  requestSpawnNow() {
+    if (this.isClosed || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    this.send(buffers.spawn(this.client.botName), true);
+  }
   connect() {
     if (!this.client?.server) return;
     this.ws = new WebSocket(this.client.server, {
@@ -207,7 +213,7 @@ export class Minion {
       ) {
         this.ws.close();
       }
-    }, 1000);
+    }, 250);
   }
   onmessage({ data: buffer }) {
     if (!buffer) return;
@@ -244,7 +250,7 @@ export class Minion {
           this.reached134Logged = false;
           this.applyMassProfile();
           this.clearIntervals();
-          this.moveInterval = setInterval(() => this.move(), 50);
+          this.moveInterval = setInterval(() => this.move(), 35);
           this.moveInt = this.moveInterval;
           if (!this.client.startedBots && !this.client.stoppedBots) {
             this.client.startedBots = true;
@@ -299,7 +305,7 @@ export class Minion {
         }
         break;
       case 242:
-        this.send(buffers.spawn(this.client.botName), true);
+        this.requestSpawnNow();
         break;
       case 255:
         this.handleMessage(
@@ -492,6 +498,8 @@ export class Minion {
       this.isNearMouse = false;
       this.spawnMassLogged = false;
       this.reached134Logged = false;
+      this.requestSpawnNow();
+      setImmediate(() => this.requestSpawnNow());
       const skinSettings = config.facebookBotSettings.skin;
       if (skinSettings.enable && this.facebookBots && this.t !== -1) {
         const randomIndex = Math.floor(
@@ -502,11 +510,6 @@ export class Minion {
           this.send(skinBuffer, true);
         });
       }
-      this.spawnTimeout = setTimeout(() => {
-        if (!this.isClosed && this.ws?.readyState === WebSocket.OPEN) {
-          this.send(buffers.spawn(this.client.botName), true);
-        }
-      }, 0);
     }
   }
   updateOffset(reader) {
