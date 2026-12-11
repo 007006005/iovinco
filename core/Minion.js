@@ -6,6 +6,28 @@ import { buffers, helper, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
 
 const MAX_BONUS_SPAWN_MASS = 134;
+const activeMinions = new Set();
+let lastLoggedActiveSummary = "";
+
+function logActiveBotsCount(force = false) {
+  let maxCount = 0;
+  let guestCount = 0;
+  for (const minion of activeMinions) {
+    if (minion.accountLevel === "MAX" || minion.facebookBots) {
+      maxCount++;
+    } else {
+      guestCount++;
+    }
+  }
+  const totalActive = activeMinions.size;
+  const summary = `${totalActive}|${maxCount}|${guestCount}`;
+  if (force || summary !== lastLoggedActiveSummary) {
+    lastLoggedActiveSummary = summary;
+    logger.info(
+      `Active bots: ${totalActive} (MAX: ${maxCount} | GUEST: ${guestCount})`
+    );
+  }
+}
 
 export class Minion {
   t;
@@ -14,6 +36,7 @@ export class Minion {
   rY;
   client;
   isAlive;
+  isCountedActive;
   proxyAgent;
   offsetX;
   offsetY;
@@ -58,6 +81,7 @@ export class Minion {
     this.t = config.facebookBotSettings.useFacebookTokens ? manager.t() : -1;
     this.client = client;
     this.isAlive = false;
+    this.isCountedActive = false;
     this.isClosed = false;
     this.gameModeInt = -1;
     this.playerCells = [];
@@ -77,6 +101,19 @@ export class Minion {
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
     this.connect();
+  }
+  setActiveState(active) {
+    if (active) {
+      if (!this.isCountedActive) {
+        this.isCountedActive = true;
+        activeMinions.add(this);
+        logActiveBotsCount();
+      }
+    } else if (this.isCountedActive) {
+      this.isCountedActive = false;
+      activeMinions.delete(this);
+      logActiveBotsCount();
+    }
   }
   applyMassProfile() {
     const fbSettings = config.facebookBotSettings;
@@ -109,6 +146,9 @@ export class Minion {
         fbSettings.targetSpawnMass ?? MAX_BONUS_SPAWN_MASS
       );
     }
+    if (this.isCountedActive) {
+      logActiveBotsCount();
+    }
   }
   connect() {
     if (!this.client?.server) return;
@@ -139,6 +179,8 @@ export class Minion {
   }
   onclose() {
     this.isClosed = true;
+    this.isAlive = false;
+    this.setActiveState(false);
     this.clearIntervals();
     this.clearTimeouts();
     this.client.connectedBots = Math.max(0, this.client.connectedBots - 1);
@@ -152,6 +194,8 @@ export class Minion {
   }
   onerror() {
     this.isClosed = true;
+    this.isAlive = false;
+    this.setActiveState(false);
     this.clearTimeouts();
     this.clearIntervals();
     this.facebookBots = false;
@@ -194,6 +238,7 @@ export class Minion {
         this.myCellIds[cellId] = cellId;
         if (!this.isAlive) {
           this.isAlive = true;
+          this.setActiveState(true);
           this.spawnMassLogged = false;
           this.reached134Logged = false;
           this.applyMassProfile();
@@ -448,6 +493,7 @@ export class Minion {
         this.followMouseTimeout = null;
       }
       this.isAlive = false;
+      this.setActiveState(false);
       this.isNearMouse = false;
       this.spawnMassLogged = false;
       this.reached134Logged = false;
@@ -679,6 +725,8 @@ export class Minion {
   }
   stop() {
     this.isClosed = true;
+    this.isAlive = false;
+    this.setActiveState(false);
     this.clearIntervals();
     this.clearTimeouts();
     if (this.ws) {
