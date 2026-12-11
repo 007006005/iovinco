@@ -3,10 +3,39 @@ import Entity from "./Entity.js";
 import { manager } from "../server.js";
 import { SmartBuffer } from "smart-buffer";
 import { buffers, helper, logger } from "../utils/index.js";
-import { config } from "../config/index.js";
+import { config, proxyRotator } from "../config/index.js";
+
+let HttpsProxyAgentClass = null;
+let SocksProxyAgentClass = null;
+
+try {
+  const httpsMod = await import("https-proxy-agent");
+  HttpsProxyAgentClass = httpsMod.HttpsProxyAgent || httpsMod.default || null;
+} catch {
+  HttpsProxyAgentClass = null;
+}
+
+try {
+  const socksMod = await import("socks-proxy-agent");
+  SocksProxyAgentClass = socksMod.SocksProxyAgent || socksMod.default || null;
+} catch {
+  SocksProxyAgentClass = null;
+}
+
+function buildProxyAgent(proxyUrl) {
+  if (!proxyUrl) return null;
+  if (proxyUrl.startsWith("socks") && SocksProxyAgentClass) {
+    return new SocksProxyAgentClass(proxyUrl);
+  }
+  if (HttpsProxyAgentClass) {
+    return new HttpsProxyAgentClass(proxyUrl);
+  }
+  return null;
+}
 
 export class Minion {
   t;
+  fbToken;
   ws;
   rX;
   rY;
@@ -46,6 +75,10 @@ export class Minion {
     this.ownCells = [];
     this.moveInt = null;
     this.t = config.facebookBotSettings.useFacebookTokens ? manager.t() : -1;
+    this.fbToken =
+      this.t !== -1 && manager.valid?.[this.t]?.token
+        ? manager.valid[this.t].token
+        : null;
     this.client = client;
     this.isAlive = false;
     this.isClosed = false;
@@ -58,12 +91,22 @@ export class Minion {
     this.spawnTimeout = null;
     this.isConnected = false;
     this.isNearMouse = false;
-    this.facebookBots = false;
+    this.facebookBots = this.t !== -1 && Boolean(this.fbToken);
     this.mapOffsetFixed = false;
     this.followMouseTimeout = null;
-    this.proxyAgent = helper.getProxy();
+    this.proxyAgent = this.resolveProxyAgent();
     this.connect();
   }
+
+  resolveProxyAgent() {
+    if (config.proxySettings?.enableProxy && proxyRotator) {
+      const nextProxy = proxyRotator.next();
+      const agent = buildProxyAgent(nextProxy);
+      if (agent) return agent;
+    }
+    return helper.getProxy();
+  }
+
   connect() {
     this.ws = new WebSocket(this.client.server, {
       agent: this.proxyAgent,
@@ -76,27 +119,32 @@ export class Minion {
     this.ws.onerror = this.onerror.bind(this);
     this.ws.onmessage = this.onmessage.bind(this);
   }
+
   send(buffer, encrypt = false) {
-    if (!this.ws) return;
+    if (!this.ws || !buffer) return;
     encrypt && (buffer = helper.xorBuffer(buffer, this.encryptionKey));
     this.encryptionKey &&
       (this.encryptionKey = helper.rotateKey(this.encryptionKey));
     if (this.ws.readyState === 1) this.ws.send(buffer);
   }
+
   onopen() {
     this.send(buffers.protocolVersion());
     this.send(buffers.protocolKey());
   }
+
   onclose() {
     this.isClosed = true;
     this.client.connectedBots--;
-    if (this.t !== -1 && this.facebookBots) {
+    if (this.t !== -1) {
       manager.releaseToken(this.t, () => {
         this.t = -1;
+        this.fbToken = null;
         this.facebookBots = false;
       });
     }
   }
+
   onerror() {
     this.isClosed = true;
     this.clearTimeouts();
@@ -111,6 +159,7 @@ export class Minion {
       }
     }, 1000);
   }
+
   onmessage({ data: buffer }) {
     let processedBuffer = buffer;
     if (this.decryptionKey) {
@@ -121,6 +170,7 @@ export class Minion {
     }
     this.handleBuffer(processedBuffer);
   }
+
   handleBuffer(buffer) {
     const reader = SmartBuffer.fromBuffer(buffer);
     const messageType = reader.readUInt8();
@@ -130,7 +180,7 @@ export class Minion {
         this.ownCells = [];
         this.playerCells = [];
         break;
-      case 32:
+      case 32: {
         const cellId = reader.readUInt32LE();
         this.myCellIds[cellId] = cellId;
         if (!this.isAlive) {
@@ -146,18 +196,16 @@ export class Minion {
               7000
             );
           }
-          if (this.t !== -1 && !this.facebookBots) {
-            manager.requestLogin(this.t, (loginBuffer) => {
-              this.send(loginBuffer, true);
-            });
+          if (this.t !== -1 && this.fbToken) {
             this.facebookBots = true;
-            // FIX massa 150: attiva subito il mass boost appena il token FB è
-            // collegato, così la cella nasce già a 150 (delt/doublesplit).
-            // Il boost è persistente per account, quindi vale per i respawn.
+            manager.requestLogin(this.t, (loginBuffer) => {
+              if (loginBuffer) this.send(loginBuffer, true);
+            });
             this.useMassBoost();
           }
         }
         break;
+      }
       case 69:
         this.ghostCells(reader);
         break;
@@ -165,20 +213,23 @@ export class Minion {
         logger.info("Mass boost activated");
         break;
       case 103:
-        this.facebookBots = true;
-        this.useMassBoost();
-        manager.buyMassBoost(this.t, (massBoostBuffer) => {
-          this.send(massBoostBuffer, true);
-        });
+        if (this.t !== -1 && this.fbToken) {
+          this.facebookBots = true;
+          this.useMassBoost();
+          manager.buyMassBoost(this.t, (massBoostBuffer) => {
+            if (massBoostBuffer) this.send(massBoostBuffer, true);
+          });
+        }
         break;
       case 104:
         this.facebookBots = false;
         manager.releaseToken(this.t, () => {
           this.t = -1;
+          this.fbToken = null;
           this.facebookBots = false;
         });
         break;
-      case 241:
+      case 241: {
         this.isConnected = true;
         this.client.connectedBots++;
         if (!this.client.server) break;
@@ -193,6 +244,7 @@ export class Minion {
           );
         }
         break;
+      }
       case 242:
         this.send(buffers.spawn(this.client.botName), true);
         break;
@@ -206,8 +258,9 @@ export class Minion {
         break;
     }
   }
+
   useMassBoost() {
-    if (this.t === -1) return;
+    if (this.t === -1 || !this.fbToken) return;
     const currentTime = Date.now();
     const accountName = manager.ut[this.t]?.name;
     if (!accountName) return;
@@ -215,16 +268,17 @@ export class Minion {
     if (massBoostExpire && currentTime < massBoostExpire) return;
     if (config.facebookBotSettings.useMassBoost && this.facebookBots) {
       manager.buyMassBoost(this.t, (buyBuffer) => {
-        this.send(buyBuffer, true);
+        if (buyBuffer) this.send(buyBuffer, true);
       });
       manager.setMassBoostExpire(this.t, (expireBuffer) => {
-        this.send(expireBuffer, true);
+        if (expireBuffer) this.send(expireBuffer, true);
       });
       helper.clearExpiredMassBoosts();
       helper.setMassBoostExpire(accountName, currentTime + 60 * 60 * 1000);
       logger.info("Mass boost activated");
     }
   }
+
   handleMessage(buffer) {
     const reader = SmartBuffer.fromBuffer(buffer);
     const messageType = reader.readUInt8();
@@ -237,6 +291,7 @@ export class Minion {
         break;
     }
   }
+
   ghostCells(reader) {
     reader.readOffset += 2;
     const x = reader.readInt32LE() - this.offsetX;
@@ -282,6 +337,7 @@ export class Minion {
     const mapping = quadrantMappings[this.client.rQuadrant - 1];
     [this.rX, this.rY] = mapping[quadrant - 1];
   }
+
   updateNodes(reader) {
     const removedCount = reader.readUInt16LE();
     for (let i = 0; i < removedCount; i++) {
@@ -375,7 +431,7 @@ export class Minion {
         );
         const skinName = skinSettings.names[randomIndex];
         manager.changeSkin(this.t, skinName, (skinBuffer) => {
-          this.send(skinBuffer, true);
+          if (skinBuffer) this.send(skinBuffer, true);
         });
       }
       this.spawnTimeout = setTimeout(
@@ -384,6 +440,7 @@ export class Minion {
       );
     }
   }
+
   updateOffset(reader) {
     const minX = reader.readDoubleLE();
     const minY = reader.readDoubleLE();
@@ -402,6 +459,7 @@ export class Minion {
       this.mapOffsetFixed = true;
     }
   }
+
   checkEnemies(x, y, size) {
     const enemies = [];
     for (const cell of Object.values(this.playerCells)) {
@@ -430,6 +488,7 @@ export class Minion {
     }
     return enemies;
   }
+
   nearestPlayer(x, y, size) {
     const maxDistance = 2000;
     const dxToMouse = this.client.userX / this.rX - x;
@@ -454,6 +513,7 @@ export class Minion {
     const targetY = y + (moveY / totalForce) * maxDistance;
     return { x: targetX, y: targetY };
   }
+
   nearestEntity(type, x, y, size) {
     let nearest = null;
     let minDistance = Infinity;
@@ -495,6 +555,7 @@ export class Minion {
     }
     return { distance: minDistance, entity: nearest };
   }
+
   move() {
     const center = { x: 0, y: 0, size: 0 };
     const cells = this.ownCells;
@@ -562,12 +623,14 @@ export class Minion {
     }
     this.send(buffers.moveTo(targetX, targetY, this.decryptionKey), true);
   }
+
   clearIntervals() {
     if (this.moveInterval) {
       clearInterval(this.moveInterval);
       this.moveInterval = null;
     }
   }
+
   clearTimeouts() {
     if (this.spawnTimeout) {
       clearTimeout(this.spawnTimeout);
@@ -582,6 +645,7 @@ export class Minion {
       this.followMouseTimeout = null;
     }
   }
+
   stop() {
     this.clearIntervals();
     this.clearTimeouts();
