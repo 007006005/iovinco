@@ -45,15 +45,15 @@ export const config = {
             preferClientSkin: true,
         },
         useMassBoost: true,
-        // Massa iniziale base e moltiplicatore bonus allo spawn (134 * 3 = 402)
+        // Massa iniziale base, moltiplicatore (134 * 3 = 402) e soglia target di verifica (150)
         initialSpawnMass: 134,
         spawnMassMultiplier: 3,
+        targetSpawnMass: 150,
         // Massa massima da impostare quando il client attiva maxMassMode
-        // delt.io/doublesplit/agar con token FB: 150
         maxMassValues: {
-            delt: 134,
-            agar: 134,
-            doublesplit: 134,
+            delt: 150,
+            agar: 150,
+            doublesplit: 150,
         },
         // FIX: delay in ms tra uno spawn e il successivo (anti-flood).
         // Prima era 300; ora 0 per respawn immediato (massima velocità).
@@ -73,4 +73,3 @@ export const config = {
         path: '/stats',
     },
 };
-
