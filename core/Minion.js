@@ -31,6 +31,7 @@ export class Minion {
   spawnMass;
   bonusSpawnMass;
   moveInt;
+  moveInterval;
   errorTimeout;
   myCellIds;
   followMouseTimeout;
@@ -47,6 +48,7 @@ export class Minion {
     this.myCellIds = {};
     this.ownCells = [];
     this.moveInt = null;
+    this.moveInterval = null;
     this.t = config.facebookBotSettings.useFacebookTokens ? manager.t() : -1;
     this.client = client;
     this.isAlive = false;
@@ -71,6 +73,7 @@ export class Minion {
     this.connect();
   }
   connect() {
+    if (!this.client?.server) return;
     this.ws = new WebSocket(this.client.server, {
       agent: this.proxyAgent,
       headers: helper.generateHeaders(),
@@ -83,11 +86,14 @@ export class Minion {
     this.ws.onmessage = this.onmessage.bind(this);
   }
   send(buffer, encrypt = false) {
-    if (!this.ws) return;
-    encrypt && (buffer = helper.xorBuffer(buffer, this.encryptionKey));
-    this.encryptionKey &&
-      (this.encryptionKey = helper.rotateKey(this.encryptionKey));
-    if (this.ws.readyState === 1) this.ws.send(buffer);
+    if (!buffer || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (encrypt && this.encryptionKey) {
+      buffer = helper.xorBuffer(buffer, this.encryptionKey);
+      this.encryptionKey = helper.rotateKey(this.encryptionKey);
+    }
+    if (buffer && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(buffer);
+    }
   }
   onopen() {
     this.send(buffers.protocolVersion());
@@ -95,7 +101,9 @@ export class Minion {
   }
   onclose() {
     this.isClosed = true;
-    this.client.connectedBots--;
+    this.clearIntervals();
+    this.clearTimeouts();
+    this.client.connectedBots = Math.max(0, this.client.connectedBots - 1);
     if (this.t !== -1 && this.facebookBots) {
       manager.releaseToken(this.t, () => {
         this.t = -1;
@@ -118,6 +126,7 @@ export class Minion {
     }, 1000);
   }
   onmessage({ data: buffer }) {
+    if (!buffer) return;
     let processedBuffer = buffer;
     if (this.decryptionKey) {
       processedBuffer = helper.xorBuffer(
@@ -125,9 +134,11 @@ export class Minion {
         this.decryptionKey ^ 31128
       );
     }
+    if (!processedBuffer) return;
     this.handleBuffer(processedBuffer);
   }
   handleBuffer(buffer) {
+    if (!buffer) return;
     const reader = SmartBuffer.fromBuffer(buffer);
     const messageType = reader.readUInt8();
     switch (messageType) {
@@ -145,7 +156,9 @@ export class Minion {
           const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
           this.spawnMass = baseMass;
           this.bonusSpawnMass = baseMass * multiplier;
+          this.clearIntervals();
           this.moveInterval = setInterval(() => this.move(), 50);
+          this.moveInt = this.moveInterval;
           if (!this.client.startedBots && !this.client.stoppedBots) {
             this.client.startedBots = true;
             logger.info("Bots started.");
@@ -233,6 +246,7 @@ export class Minion {
     }
   }
   handleMessage(buffer) {
+    if (!buffer) return;
     const reader = SmartBuffer.fromBuffer(buffer);
     const messageType = reader.readUInt8();
     switch (messageType) {
@@ -364,10 +378,7 @@ export class Minion {
       }
     }
     if (this.isAlive && this.ownCells.length === 0) {
-      if (this.moveInterval) {
-        clearInterval(this.moveInterval);
-        this.moveInterval = null;
-      }
+      this.clearIntervals();
       if (!this.facebookBots && this.followMouseTimeout) {
         clearTimeout(this.followMouseTimeout);
         this.followMouse = false;
@@ -385,10 +396,11 @@ export class Minion {
           this.send(skinBuffer, true);
         });
       }
-      this.spawnTimeout = setTimeout(
-        () => this.send(buffers.spawn(this.client.botName), true),
-        0
-      );
+      this.spawnTimeout = setTimeout(() => {
+        if (!this.isClosed && this.ws?.readyState === WebSocket.OPEN) {
+          this.send(buffers.spawn(this.client.botName), true);
+        }
+      }, 0);
     }
   }
   updateOffset(reader) {
@@ -503,8 +515,13 @@ export class Minion {
     return { distance: minDistance, entity: nearest };
   }
   move() {
-    const center = { x: 0, y: 0, size: 0 };
+    if (this.isClosed || !this.isAlive || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.clearIntervals();
+      return;
+    }
     const cells = this.ownCells;
+    if (!cells || cells.length === 0) return;
+    const center = { x: 0, y: 0, size: 0 };
     const cellCount = cells.length;
     for (const { x, y, size } of cells) {
       center.x += x;
@@ -532,7 +549,6 @@ export class Minion {
       this.client.userX / this.rX,
       this.client.userY / this.rY
     );
-    if (!this.isAlive) return;
     let targetX = playerTarget.x;
     let targetY = playerTarget.y;
     this.isNearMouse =
@@ -567,12 +583,19 @@ export class Minion {
       targetX = foodTarget.entity.x;
       targetY = foodTarget.entity.y;
     }
-    this.send(buffers.moveTo(targetX, targetY, this.decryptionKey), true);
+    const moveBuffer = buffers.moveTo(targetX, targetY, this.decryptionKey);
+    if (moveBuffer) {
+      this.send(moveBuffer, true);
+    }
   }
   clearIntervals() {
     if (this.moveInterval) {
       clearInterval(this.moveInterval);
       this.moveInterval = null;
+    }
+    if (this.moveInt) {
+      clearInterval(this.moveInt);
+      this.moveInt = null;
     }
   }
   clearTimeouts() {
@@ -590,9 +613,28 @@ export class Minion {
     }
   }
   stop() {
+    this.isClosed = true;
     this.clearIntervals();
     this.clearTimeouts();
-    this.ws?.terminate();
+    if (this.ws) {
+      try {
+        this.ws.terminate();
+      } catch {}
+    }
     manager.clearTokenUsage();
   }
 }
+```[cite: 7]
+
+### Fix complementare per `utils/helper.js` (`xorBuffer`)
+```javascript
+    xorBuffer: function (buffer, key) {
+        if (!buffer || typeof buffer.byteLength !== "number") return null;
+        if (!key) return buffer;
+        for (let i = 0; i < buffer.byteLength; i++)
+            buffer.writeUInt8(buffer.readUInt8(i) ^ key >>> (i % 4 * 8) & 255, i);
+        return buffer;
+    },
+```[cite: 11]
+
+Aggiorna `core/Minion.js` e `utils/helper.js`, fai push su `main` e verifica su Render che l'errore `byteLength` scompaia dopo `Client Disconnected!`.
