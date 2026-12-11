@@ -35,6 +35,7 @@ export class Minion {
   bonusSpawnMass;
   targetSpawnMass;
   spawnMassLogged;
+  reached134Logged;
   moveInt;
   moveInterval;
   errorTimeout;
@@ -72,6 +73,7 @@ export class Minion {
     this.mapOffsetFixed = false;
     this.applyMassProfile();
     this.spawnMassLogged = false;
+    this.reached134Logged = false;
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
     this.connect();
@@ -185,6 +187,7 @@ export class Minion {
         this.ownCells = [];
         this.playerCells = [];
         this.spawnMassLogged = false;
+        this.reached134Logged = false;
         break;
       case 32:
         const cellId = reader.readUInt32LE();
@@ -192,6 +195,7 @@ export class Minion {
         if (!this.isAlive) {
           this.isAlive = true;
           this.spawnMassLogged = false;
+          this.reached134Logged = false;
           this.applyMassProfile();
           this.clearIntervals();
           this.moveInterval = setInterval(() => this.move(), 50);
@@ -411,13 +415,22 @@ export class Minion {
       cell.isFriend = isFriend;
       cell.accountID = accountId;
 
-      if (cell.isMine && cell.size > 0 && !this.spawnMassLogged) {
-        this.spawnMassLogged = true;
+      if (cell.isMine && cell.size > 0) {
         const actualMass = Math.round(helper.size2mass(cell.size));
-        const matchesTarget = Math.abs(actualMass - this.targetSpawnMass) <= 3;
-        logger.info(
-          `Spawn mass [${this.accountLevel}] -> actual: ${actualMass} (size: ${cell.size}) | spawnMass: ${this.spawnMass} | target(${this.targetSpawnMass}): ${matchesTarget ? "YES" : "NO"}`
-        );
+        if (!this.spawnMassLogged) {
+          this.spawnMassLogged = true;
+          const matchesTarget =
+            Math.abs(actualMass - this.targetSpawnMass) <= 3;
+          logger.info(
+            `Spawn mass [${this.accountLevel}] -> actual: ${actualMass} (size: ${cell.size}) | spawnMass: ${this.spawnMass} | target(${this.targetSpawnMass}): ${matchesTarget ? "YES" : "NO"}`
+          );
+        }
+        if (actualMass >= MAX_BONUS_SPAWN_MASS && !this.reached134Logged) {
+          this.reached134Logged = true;
+          logger.info(
+            `Mass milestone [${this.accountLevel}] -> reached ${actualMass} (>= ${MAX_BONUS_SPAWN_MASS})`
+          );
+        }
       }
     }
     const eatenCount = reader.readUInt16LE();
@@ -437,6 +450,7 @@ export class Minion {
       this.isAlive = false;
       this.isNearMouse = false;
       this.spawnMassLogged = false;
+      this.reached134Logged = false;
       const skinSettings = config.facebookBotSettings.skin;
       if (skinSettings.enable && this.facebookBots && this.t !== -1) {
         const randomIndex = Math.floor(
