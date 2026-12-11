@@ -122,6 +122,3 @@ const combinedProxies = [
 // Istanza condivisa pronta all'uso nel modulo bot / server:
 // const proxyUrl = proxyRotator.next();
 export const proxyRotator = new ProxyRotator(combinedProxies, config.proxySettings);
-```[cite: 1]
-
-Carica pure questi due file e fai il push su GitHub: se dopo il riavvio compare ancora un errore su `import`/`export` o su `server.js`, incollami pure il nuovo log di Render.
