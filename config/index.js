@@ -124,7 +124,4 @@ const combinedProxies = [
 export const proxyRotator = new ProxyRotator(combinedProxies, config.proxySettings);
 ```[cite: 1]
 
-### Nota per il caricamento su Node.js
-* Entrambi i file usano la sintassi ES Modules (`import` / `export`). Assicurati che nel tuo `package.json` sia presente `"type": "module"` oppure che i file vengano importati come ESM (se invece il tuo progetto usa CommonJS con `require`, dimmelo e te li converto subito in CommonJS).
-
-Vuoi che colleghiamo `proxyRotator.next()` anche al file che crea i bot o i socket?
+Carica pure questi due file e fai il push su GitHub: se dopo il riavvio compare ancora un errore su `import`/`export` o su `server.js`, incollami pure il nuovo log di Render.
