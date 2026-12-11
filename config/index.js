@@ -122,7 +122,3 @@ const combinedProxies = [
 // Istanza condivisa pronta all'uso nel modulo bot / server:
 // const proxyUrl = proxyRotator.next();
 export const proxyRotator = new ProxyRotator(combinedProxies, config.proxySettings);
-```[cite: 1]
-
-### Nota importante sul modulo dei bot
-`TokenManager` fornisce il token tramite `t()` e `this.valid[idx].token`: affinché **ogni** bot lo riceva davvero alla nascita, anche il file che crea il singolo bot deve chiamare `tokenManager.t()` (e non assegnare il token solo a una percentuale o solo quando `t() >= 0` senza fallback). Se vuoi che controlli o aggiorni anche il file che crea i bot, incollalo pure qui.
