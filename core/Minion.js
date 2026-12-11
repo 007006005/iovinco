@@ -87,7 +87,7 @@ export class Minion {
     this.playerCells = [];
     this.encryptionKey = 0;
     this.decryptionKey = 0;
-    this.followMouse = true;
+    this.followMouse = false;
     this.errorTimeout = null;
     this.spawnTimeout = null;
     this.isConnected = false;
@@ -151,12 +151,6 @@ export class Minion {
       logActiveBotsCount();
     }
   }
-  requestSpawnNow() {
-    if (this.isClosed || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return;
-    }
-    this.send(buffers.spawn(this.client.botName), true);
-  }
   connect() {
     if (!this.client?.server) return;
     this.ws = new WebSocket(this.client.server, {
@@ -212,7 +206,7 @@ export class Minion {
       ) {
         this.ws.close();
       }
-    }, 250);
+    }, 1000);
   }
   onmessage({ data: buffer }) {
     if (!buffer) return;
@@ -243,17 +237,22 @@ export class Minion {
         this.myCellIds[cellId] = cellId;
         if (!this.isAlive) {
           this.isAlive = true;
-          this.followMouse = true;
           this.setActiveState(true);
           this.spawnMassLogged = false;
           this.reached134Logged = false;
           this.applyMassProfile();
           this.clearIntervals();
-          this.moveInterval = setInterval(() => this.move(), 35);
+          this.moveInterval = setInterval(() => this.move(), 50);
           this.moveInt = this.moveInterval;
           if (!this.client.startedBots && !this.client.stoppedBots) {
             this.client.startedBots = true;
             logger.info("Bots started.");
+          }
+          if (!this.followMouseTimeout && !this.followMouse) {
+            this.followMouseTimeout = setTimeout(
+              () => (this.followMouse = true),
+              7000
+            );
           }
           if (this.t !== -1) {
             manager.requestLogin(this.t, (loginBuffer) => {
@@ -306,7 +305,7 @@ export class Minion {
         }
         break;
       case 242:
-        this.requestSpawnNow();
+        this.send(buffers.spawn(this.client.botName), true);
         break;
       case 255:
         this.handleMessage(
@@ -499,8 +498,6 @@ export class Minion {
       this.isNearMouse = false;
       this.spawnMassLogged = false;
       this.reached134Logged = false;
-      this.requestSpawnNow();
-      setImmediate(() => this.requestSpawnNow());
       const skinSettings = config.facebookBotSettings.skin;
       if (skinSettings.enable && this.facebookBots && this.t !== -1) {
         const randomIndex = Math.floor(
@@ -511,6 +508,11 @@ export class Minion {
           this.send(skinBuffer, true);
         });
       }
+      this.spawnTimeout = setTimeout(() => {
+        if (!this.isClosed && this.ws?.readyState === WebSocket.OPEN) {
+          this.send(buffers.spawn(this.client.botName), true);
+        }
+      }, 0);
     }
   }
   updateOffset(reader) {
@@ -649,8 +651,19 @@ export class Minion {
     center.x /= cellCount;
     center.y /= cellCount;
 
-    // Follow puro sul cursore: nessuna deviazione verso cibo o virus
     const cursorTarget = this.getFollowTarget(center.x, center.y, center.size);
+    const foodTarget = this.nearestEntity(
+      "isFood",
+      center.x,
+      center.y,
+      center.size
+    );
+    const virusTarget = this.nearestEntity(
+      "isVirus",
+      center.x,
+      center.y,
+      center.size
+    );
     const mouseDistance = helper.calculateDistance(
       center.x,
       center.y,
@@ -660,11 +673,24 @@ export class Minion {
     this.isNearMouse =
       mouseDistance < 4000 + helper.size2mass(center.size) * 0.5;
 
-    const moveBuffer = buffers.moveTo(
-      cursorTarget.x,
-      cursorTarget.y,
-      this.decryptionKey
-    );
+    let targetX = cursorTarget.x;
+    let targetY = cursorTarget.y;
+
+    const useAI = Boolean(this.client?.botAi);
+    const useVShield = Boolean(this.client?.botVShield);
+
+    if (useVShield && virusTarget.entity && virusTarget.distance < 10000) {
+      targetX = virusTarget.entity.x;
+      targetY = virusTarget.entity.y;
+    } else if (useAI && foodTarget.entity) {
+      targetX = foodTarget.entity.x;
+      targetY = foodTarget.entity.y;
+    } else if (!this.followMouse && foodTarget.entity) {
+      targetX = foodTarget.entity.x;
+      targetY = foodTarget.entity.y;
+    }
+
+    const moveBuffer = buffers.moveTo(targetX, targetY, this.decryptionKey);
     if (moveBuffer) {
       this.send(moveBuffer, true);
     }
