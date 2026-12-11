@@ -26,6 +26,7 @@ export class Minion {
   isNearMouse;
   encryptionKey;
   facebookBots;
+  accountLevel;
   decryptionKey;
   mapOffsetFixed;
   spawnMass;
@@ -64,17 +65,32 @@ export class Minion {
     this.spawnTimeout = null;
     this.isConnected = false;
     this.isNearMouse = false;
-    this.facebookBots = false;
+    this.facebookBots = this.t !== -1;
+    this.accountLevel = this.facebookBots ? "MAX" : "GUEST";
     this.mapOffsetFixed = false;
-    const baseMass = config.facebookBotSettings.initialSpawnMass ?? 134;
-    const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
-    this.spawnMass = baseMass;
-    this.bonusSpawnMass = baseMass * multiplier;
-    this.targetSpawnMass = config.facebookBotSettings.targetSpawnMass ?? 150;
+    this.applyMassProfile();
     this.spawnMassLogged = false;
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
     this.connect();
+  }
+  applyMassProfile() {
+    const fbSettings = config.facebookBotSettings;
+    const baseMass = fbSettings.initialSpawnMass ?? 134;
+    const multiplier = fbSettings.spawnMassMultiplier ?? 3;
+    const fbProfile = fbSettings.facebookAccountProfile ?? {};
+    if (this.t !== -1 || this.facebookBots) {
+      this.facebookBots = true;
+      this.accountLevel = fbProfile.maxLevel === false ? "STANDARD" : "MAX";
+      this.spawnMass = fbProfile.spawnMass ?? baseMass * multiplier;
+      this.bonusSpawnMass = baseMass * multiplier;
+      this.targetSpawnMass = fbProfile.targetMass ?? this.spawnMass;
+    } else {
+      this.accountLevel = "GUEST";
+      this.spawnMass = baseMass;
+      this.bonusSpawnMass = baseMass * multiplier;
+      this.targetSpawnMass = fbSettings.targetSpawnMass ?? this.bonusSpawnMass;
+    }
   }
   connect() {
     if (!this.client?.server) return;
@@ -112,6 +128,7 @@ export class Minion {
       manager.releaseToken(this.t, () => {
         this.t = -1;
         this.facebookBots = false;
+        this.accountLevel = "GUEST";
       });
     }
   }
@@ -120,6 +137,7 @@ export class Minion {
     this.clearTimeouts();
     this.clearIntervals();
     this.facebookBots = false;
+    this.accountLevel = "GUEST";
     this.errorTimeout = setTimeout(() => {
       if (
         this.ws?.readyState === WebSocket.CONNECTING ||
@@ -158,11 +176,7 @@ export class Minion {
         if (!this.isAlive) {
           this.isAlive = true;
           this.spawnMassLogged = false;
-          const baseMass = config.facebookBotSettings.initialSpawnMass ?? 134;
-          const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
-          this.spawnMass = baseMass;
-          this.bonusSpawnMass = baseMass * multiplier;
-          this.targetSpawnMass = config.facebookBotSettings.targetSpawnMass ?? 150;
+          this.applyMassProfile();
           this.clearIntervals();
           this.moveInterval = setInterval(() => this.move(), 50);
           this.moveInt = this.moveInterval;
@@ -176,7 +190,7 @@ export class Minion {
               7000
             );
           }
-          if (this.t !== -1 && !this.facebookBots) {
+          if (this.t !== -1) {
             manager.requestLogin(this.t, (loginBuffer) => {
               this.send(loginBuffer, true);
             });
@@ -193,6 +207,7 @@ export class Minion {
         break;
       case 103:
         this.facebookBots = true;
+        this.applyMassProfile();
         this.useMassBoost();
         manager.buyMassBoost(this.t, (massBoostBuffer) => {
           this.send(massBoostBuffer, true);
@@ -200,9 +215,12 @@ export class Minion {
         break;
       case 104:
         this.facebookBots = false;
+        this.accountLevel = "GUEST";
+        this.applyMassProfile();
         manager.releaseToken(this.t, () => {
           this.t = -1;
           this.facebookBots = false;
+          this.applyMassProfile();
         });
         break;
       case 241:
@@ -382,7 +400,7 @@ export class Minion {
         const actualMass = Math.round(helper.size2mass(cell.size));
         const matchesTarget = Math.abs(actualMass - this.targetSpawnMass) <= 3;
         logger.info(
-          `Spawn mass -> actual: ${actualMass} (size: ${cell.size}) | bonusCalc: ${this.bonusSpawnMass} | target(${this.targetSpawnMass}): ${matchesTarget ? "YES" : "NO"}`
+          `Spawn mass [${this.accountLevel}] -> actual: ${actualMass} (size: ${cell.size}) | spawnMass: ${this.spawnMass} | target(${this.targetSpawnMass}): ${matchesTarget ? "YES" : "NO"}`
         );
       }
     }
