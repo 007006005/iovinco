@@ -30,6 +30,7 @@ export class Minion {
   mapOffsetFixed;
   spawnMass;
   bonusSpawnMass;
+  spawnMassLogged;
   moveInt;
   moveInterval;
   errorTimeout;
@@ -68,6 +69,7 @@ export class Minion {
     const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
     this.spawnMass = baseMass;
     this.bonusSpawnMass = baseMass * multiplier;
+    this.spawnMassLogged = false;
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
     this.connect();
@@ -146,12 +148,14 @@ export class Minion {
         this.myCellIds = {};
         this.ownCells = [];
         this.playerCells = [];
+        this.spawnMassLogged = false;
         break;
       case 32:
         const cellId = reader.readUInt32LE();
         this.myCellIds[cellId] = cellId;
         if (!this.isAlive) {
           this.isAlive = true;
+          this.spawnMassLogged = false;
           const baseMass = config.facebookBotSettings.initialSpawnMass ?? 134;
           const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
           this.spawnMass = baseMass;
@@ -369,6 +373,15 @@ export class Minion {
       cell.agitated = isAgitated;
       cell.isFriend = isFriend;
       cell.accountID = accountId;
+
+      if (cell.isMine && cell.size > 0 && !this.spawnMassLogged) {
+        this.spawnMassLogged = true;
+        const actualMass = Math.round(helper.size2mass(cell.size));
+        const is150 = Math.abs(actualMass - 150) <= 3;
+        logger.info(
+          `Spawn mass -> actual: ${actualMass} (size: ${cell.size}) | bonusTarget: ${this.bonusSpawnMass} | ~150: ${is150 ? "YES" : "NO"}`
+        );
+      }
     }
     const eatenCount = reader.readUInt16LE();
     for (let i = 0; i < eatenCount; i++) {
@@ -386,6 +399,7 @@ export class Minion {
       }
       this.isAlive = false;
       this.isNearMouse = false;
+      this.spawnMassLogged = false;
       const skinSettings = config.facebookBotSettings.skin;
       if (skinSettings.enable && this.facebookBots && this.t !== -1) {
         const randomIndex = Math.floor(
