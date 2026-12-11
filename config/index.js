@@ -26,11 +26,11 @@ export const config = {
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
-        // Profilo dedicato agli account con token Facebook (livello massimo)
+        // Profilo account con token Facebook: tetto massimo bonus 134
         facebookAccountProfile: {
             maxLevel: true,
-            spawnMass: 402,
-            targetMass: 402,
+            spawnMass: 134,
+            targetMass: 134,
         },
         skin: {
             // Lista completa skin disponibili nel gioco
@@ -51,15 +51,15 @@ export const config = {
             preferClientSkin: true,
         },
         useMassBoost: true,
-        // Massa iniziale base, moltiplicatore e target allineati (134 * 3 = 402)
+        // Massa bonus massima allo spawn: 134
         initialSpawnMass: 134,
-        spawnMassMultiplier: 3,
-        targetSpawnMass: 402,
+        spawnMassMultiplier: 1,
+        targetSpawnMass: 134,
         // Massa massima da impostare quando il client attiva maxMassMode
         maxMassValues: {
-            delt: 402,
-            agar: 402,
-            doublesplit: 402,
+            delt: 134,
+            agar: 134,
+            doublesplit: 134,
         },
         // FIX: delay in ms tra uno spawn e il successivo (anti-flood).
         // Prima era 300; ora 0 per respawn immediato (massima velocità).
