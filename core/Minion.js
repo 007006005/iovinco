@@ -30,6 +30,7 @@ export class Minion {
   mapOffsetFixed;
   spawnMass;
   bonusSpawnMass;
+  targetSpawnMass;
   spawnMassLogged;
   moveInt;
   moveInterval;
@@ -69,6 +70,7 @@ export class Minion {
     const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
     this.spawnMass = baseMass;
     this.bonusSpawnMass = baseMass * multiplier;
+    this.targetSpawnMass = config.facebookBotSettings.targetSpawnMass ?? 150;
     this.spawnMassLogged = false;
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
@@ -160,6 +162,7 @@ export class Minion {
           const multiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
           this.spawnMass = baseMass;
           this.bonusSpawnMass = baseMass * multiplier;
+          this.targetSpawnMass = config.facebookBotSettings.targetSpawnMass ?? 150;
           this.clearIntervals();
           this.moveInterval = setInterval(() => this.move(), 50);
           this.moveInt = this.moveInterval;
@@ -377,9 +380,9 @@ export class Minion {
       if (cell.isMine && cell.size > 0 && !this.spawnMassLogged) {
         this.spawnMassLogged = true;
         const actualMass = Math.round(helper.size2mass(cell.size));
-        const is150 = Math.abs(actualMass - 150) <= 3;
+        const matchesTarget = Math.abs(actualMass - this.targetSpawnMass) <= 3;
         logger.info(
-          `Spawn mass -> actual: ${actualMass} (size: ${cell.size}) | bonusTarget: ${this.bonusSpawnMass} | ~150: ${is150 ? "YES" : "NO"}`
+          `Spawn mass -> actual: ${actualMass} (size: ${cell.size}) | bonusCalc: ${this.bonusSpawnMass} | target(${this.targetSpawnMass}): ${matchesTarget ? "YES" : "NO"}`
         );
       }
     }
