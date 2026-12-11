@@ -28,7 +28,7 @@ const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 // gioco o servizio di terze parti riceve i token. Metti false per non
 // inviare i token neanche a Facebook (tutti i token letti vengono
 // considerati validi).
-const VERIFY_WITH_FACEBOOK = true;
+const VERIFY_WITH_FACEBOOK = false;
 
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
