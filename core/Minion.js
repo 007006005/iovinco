@@ -5,6 +5,8 @@ import { SmartBuffer } from "smart-buffer";
 import { buffers, helper, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
 
+const MAX_BONUS_SPAWN_MASS = 134;
+
 export class Minion {
   t;
   ws;
@@ -76,20 +78,34 @@ export class Minion {
   }
   applyMassProfile() {
     const fbSettings = config.facebookBotSettings;
-    const baseMass = fbSettings.initialSpawnMass ?? 134;
-    const multiplier = fbSettings.spawnMassMultiplier ?? 3;
+    const rawBase = fbSettings.initialSpawnMass ?? MAX_BONUS_SPAWN_MASS;
+    const rawMult = fbSettings.spawnMassMultiplier ?? 1;
+    const cappedBonus = Math.min(
+      MAX_BONUS_SPAWN_MASS,
+      Math.max(1, rawBase * rawMult)
+    );
     const fbProfile = fbSettings.facebookAccountProfile ?? {};
     if (this.t !== -1 || this.facebookBots) {
       this.facebookBots = true;
       this.accountLevel = fbProfile.maxLevel === false ? "STANDARD" : "MAX";
-      this.spawnMass = fbProfile.spawnMass ?? baseMass * multiplier;
-      this.bonusSpawnMass = baseMass * multiplier;
-      this.targetSpawnMass = fbProfile.targetMass ?? this.spawnMass;
+      const profileMass = Math.min(
+        MAX_BONUS_SPAWN_MASS,
+        fbProfile.spawnMass ?? cappedBonus
+      );
+      this.spawnMass = profileMass;
+      this.bonusSpawnMass = profileMass;
+      this.targetSpawnMass = Math.min(
+        MAX_BONUS_SPAWN_MASS,
+        fbProfile.targetMass ?? profileMass
+      );
     } else {
       this.accountLevel = "GUEST";
-      this.spawnMass = baseMass;
-      this.bonusSpawnMass = baseMass * multiplier;
-      this.targetSpawnMass = fbSettings.targetSpawnMass ?? this.bonusSpawnMass;
+      this.spawnMass = Math.min(MAX_BONUS_SPAWN_MASS, rawBase);
+      this.bonusSpawnMass = cappedBonus;
+      this.targetSpawnMass = Math.min(
+        MAX_BONUS_SPAWN_MASS,
+        fbSettings.targetSpawnMass ?? MAX_BONUS_SPAWN_MASS
+      );
     }
   }
   connect() {
