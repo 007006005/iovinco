@@ -26,7 +26,7 @@ const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 // gioco o servizio di terze parti riceve i token. Metti false per non
 // inviare i token neanche a Facebook (tutti i token letti vengono
 // considerati validi).
-const VERIFY_WITH_FACEBOOK = false;
+const VERIFY_WITH_FACEBOOK = true;
 
 // Se true, quando tutti i token sono già in uso (o i bot sono più dei token),
 // t() assegna comunque un token valido a rotazione invece di restituire -1.
