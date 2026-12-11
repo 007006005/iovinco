@@ -41,7 +41,7 @@ export const config = {
     },
     proxySettings: {
         protocol: "http",
-        enableProxy: true,
+        enableProxy: false,
         // Ruota proxy round-robin invece di shift/push (non consuma la lista)
         rotationMode: "round-robin",
         // Percorso opzionale a un file di proxy (es. "data/proxies.txt" o "data/proxies.json")
