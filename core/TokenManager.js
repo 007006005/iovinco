@@ -2,11 +2,15 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "../utils/index.js";
+import { config } from "../config/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 
 const VERIFY_WITH_FACEBOOK = false;
+const MAX_TOKENS_LIMIT = config.tokenPoolSettings?.maxTokens ?? 200;
+const MAX_CONCURRENT_TOKENS =
+  config.tokenPoolSettings?.maxConcurrentMaxBots ?? MAX_TOKENS_LIMIT;
 
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
@@ -28,15 +32,25 @@ export default class TokenManager {
     this.tokens = [];
     this.valid = [];
     this.ut = {};
+    this.maxTokens = MAX_TOKENS_LIMIT;
+    this.maxConcurrent = MAX_CONCURRENT_TOKENS;
     this.load();
   }
 
   load() {
     try {
       const raw = JSON.parse(fs.readFileSync(tokensFilePath, "utf-8"));
-      this.tokens = normalizeTokens(raw);
+      const normalized = normalizeTokens(raw);
+      if (normalized.length > this.maxTokens) {
+        logger.warn(
+          `TokenManager: trovati ${normalized.length} token, limitati ai primi ${this.maxTokens}`
+        );
+        this.tokens = normalized.slice(0, this.maxTokens);
+      } else {
+        this.tokens = normalized;
+      }
       logger.info(
-        `TokenManager: ${this.tokens.length} token letto/i (solo locale)`
+        `TokenManager: ${this.tokens.length}/${this.maxTokens} token letto/i (solo locale)`
       );
     } catch {
       this.tokens = [];
@@ -46,8 +60,9 @@ export default class TokenManager {
 
   async checkTokens(callback) {
     let validCount = 0;
+    const poolSlice = this.tokens.slice(0, this.maxTokens);
     if (!VERIFY_WITH_FACEBOOK) {
-      this.valid = this.tokens.map((token, i) => ({
+      this.valid = poolSlice.map((token, i) => ({
         id: String(i),
         name: "token-" + i,
         token,
@@ -55,7 +70,7 @@ export default class TokenManager {
       validCount = this.valid.length;
     } else {
       const valid = [];
-      for (const token of this.tokens) {
+      for (const token of poolSlice) {
         const result = await verifyToken(token);
         if (result) {
           valid.push(result);
@@ -65,13 +80,21 @@ export default class TokenManager {
       this.valid = valid;
     }
     logger.info(
-      `TokenManager: ${validCount} token validi (verificati in locale)`
+      `TokenManager: ${validCount} token validi (cap ${this.maxTokens}, slot simultanei max ${this.maxConcurrent})`
     );
     if (typeof callback === "function") callback(validCount);
   }
 
+  getActiveCount() {
+    return Object.keys(this.ut).length;
+  }
+
   t() {
-    for (let i = 0; i < this.valid.length; i++) {
+    if (this.getActiveCount() >= this.maxConcurrent) {
+      return -1;
+    }
+    const limit = Math.min(this.valid.length, this.maxTokens);
+    for (let i = 0; i < limit; i++) {
       if (!this.ut[i]) {
         this.ut[i] = {
           name: this.valid[i].name,
