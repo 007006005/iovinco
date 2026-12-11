@@ -97,7 +97,9 @@ export default class TokenManager {
     for (let i = 0; i < limit; i++) {
       if (!this.ut[i]) {
         this.ut[i] = {
+          index: i,
           name: this.valid[i].name,
+          assignedAt: Date.now(),
           loggedIn: false,
           boostRequested: false,
         };
@@ -108,7 +110,7 @@ export default class TokenManager {
   }
 
   releaseToken(index, cb) {
-    if (index !== undefined && index !== null) {
+    if (index !== undefined && index !== null && index !== -1) {
       delete this.ut[index];
     }
     if (typeof cb === "function") cb();
