@@ -17,10 +17,15 @@ export const config = {
         // Ruota proxy round-robin invece di shift/push (non consuma la lista)
         rotationMode: "round-robin",
     },
+    tokenPoolSettings: {
+        // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
+        maxTokens: 200,
+        maxConcurrentMaxBots: 200,
+    },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
         // specifica un numero: basta cambiare questo valore.
-        botAmount: 10,
+        botAmount: 200,
         // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
         maxBots: 5000,
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
