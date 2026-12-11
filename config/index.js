@@ -45,15 +45,15 @@ export const config = {
             preferClientSkin: true,
         },
         useMassBoost: true,
-        // Massa iniziale base, moltiplicatore (134 * 3 = 402) e soglia target di verifica (150)
+        // Massa iniziale base, moltiplicatore e target allineati (134 * 3 = 402)
         initialSpawnMass: 134,
         spawnMassMultiplier: 3,
-        targetSpawnMass: 150,
+        targetSpawnMass: 402,
         // Massa massima da impostare quando il client attiva maxMassMode
         maxMassValues: {
-            delt: 150,
-            agar: 150,
-            doublesplit: 150,
+            delt: 402,
+            agar: 402,
+            doublesplit: 402,
         },
         // FIX: delay in ms tra uno spawn e il successivo (anti-flood).
         // Prima era 300; ora 0 per respawn immediato (massima velocità).
