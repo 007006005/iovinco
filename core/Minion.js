@@ -588,6 +588,43 @@ export class Minion {
   nearestPlayer(x, y, size) {
     return this.getFollowTarget(x, y, size);
   }
+  nearestMinionPrey(x, y, size) {
+    let nearest = null;
+    let minDistance = Infinity;
+    const expectedBotName = unescape(
+      encodeURIComponent(this.client?.botName || "")
+    );
+    const enemies = this.checkEnemies(x, y, size);
+
+    for (const cell of Object.values(this.playerCells)) {
+      if (!cell || cell.isMine || cell.isFood || cell.isVirus) continue;
+      if (!expectedBotName || cell.name !== expectedBotName) continue;
+      if (cell.size <= 0 || cell.size >= size * 0.85) continue;
+
+      const distance = helper.calculateDistance(x, y, cell.x, cell.y);
+      let isDangerous = false;
+      for (const enemy of enemies) {
+        const enemyDistance = helper.calculateDistance(
+          enemy.dx + x,
+          enemy.dy + y,
+          cell.x,
+          cell.y
+        );
+        if (enemyDistance < 1000) {
+          isDangerous = true;
+          break;
+        }
+      }
+      if (isDangerous) continue;
+
+      if (distance < minDistance) {
+        nearest = cell;
+        minDistance = distance;
+      }
+    }
+
+    return { distance: minDistance, entity: nearest };
+  }
   nearestEntity(type, x, y, size) {
     let nearest = null;
     let minDistance = Infinity;
@@ -664,6 +701,11 @@ export class Minion {
       center.y,
       center.size
     );
+    const minionPrey = this.nearestMinionPrey(
+      center.x,
+      center.y,
+      center.size
+    );
     const mouseDistance = helper.calculateDistance(
       center.x,
       center.y,
@@ -682,6 +724,9 @@ export class Minion {
     if (useVShield && virusTarget.entity && virusTarget.distance < 10000) {
       targetX = virusTarget.entity.x;
       targetY = virusTarget.entity.y;
+    } else if (useAI && minionPrey.entity) {
+      targetX = minionPrey.entity.x;
+      targetY = minionPrey.entity.y;
     } else if (useAI && foodTarget.entity) {
       targetX = foodTarget.entity.x;
       targetY = foodTarget.entity.y;
