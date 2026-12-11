@@ -124,7 +124,7 @@ export class Minion {
       Math.max(1, rawBase * rawMult)
     );
     const fbProfile = fbSettings.facebookAccountProfile ?? {};
-    if (this.t !== -1 || this.facebookBots) {
+    if (this.t !== -1) {
       this.facebookBots = true;
       this.accountLevel = fbProfile.maxLevel === false ? "STANDARD" : "MAX";
       const profileMass = Math.min(
@@ -138,6 +138,7 @@ export class Minion {
         fbProfile.targetMass ?? profileMass
       );
     } else {
+      this.facebookBots = false;
       this.accountLevel = "GUEST";
       this.spawnMass = Math.min(MAX_BONUS_SPAWN_MASS, rawBase);
       this.bonusSpawnMass = cappedBonus;
@@ -190,12 +191,12 @@ export class Minion {
     this.clearIntervals();
     this.clearTimeouts();
     this.client.connectedBots = Math.max(0, this.client.connectedBots - 1);
-    if (this.t !== -1 && this.facebookBots) {
-      manager.releaseToken(this.t, () => {
-        this.t = -1;
-        this.facebookBots = false;
-        this.accountLevel = "GUEST";
-      });
+    if (this.t !== -1) {
+      const assignedToken = this.t;
+      this.t = -1;
+      this.facebookBots = false;
+      this.accountLevel = "GUEST";
+      manager.releaseToken(assignedToken);
     }
   }
   onerror() {
@@ -204,8 +205,6 @@ export class Minion {
     this.setActiveState(false);
     this.clearTimeouts();
     this.clearIntervals();
-    this.facebookBots = false;
-    this.accountLevel = "GUEST";
     this.errorTimeout = setTimeout(() => {
       if (
         this.ws?.readyState === WebSocket.CONNECTING ||
@@ -272,22 +271,24 @@ export class Minion {
         logger.info("Mass boost activated");
         break;
       case 103:
-        this.facebookBots = true;
-        this.applyMassProfile();
-        this.useMassBoost();
-        manager.buyMassBoost(this.t, (massBoostBuffer) => {
-          this.send(massBoostBuffer, true);
-        });
+        if (this.t !== -1) {
+          this.facebookBots = true;
+          this.applyMassProfile();
+          this.useMassBoost();
+          manager.buyMassBoost(this.t, (massBoostBuffer) => {
+            this.send(massBoostBuffer, true);
+          });
+        }
         break;
       case 104:
-        this.facebookBots = false;
-        this.accountLevel = "GUEST";
-        this.applyMassProfile();
-        manager.releaseToken(this.t, () => {
+        if (this.t !== -1) {
+          const invalidToken = this.t;
           this.t = -1;
           this.facebookBots = false;
+          this.accountLevel = "GUEST";
           this.applyMassProfile();
-        });
+          manager.releaseToken(invalidToken);
+        }
         break;
       case 241:
         this.isConnected = true;
@@ -702,6 +703,13 @@ export class Minion {
       try {
         this.ws.terminate();
       } catch {}
+    }
+    if (this.t !== -1) {
+      const assignedToken = this.t;
+      this.t = -1;
+      this.facebookBots = false;
+      this.accountLevel = "GUEST";
+      manager.releaseToken(assignedToken);
     }
     manager.clearTokenUsage();
   }
