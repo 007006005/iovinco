@@ -2,7 +2,7 @@
  * @typedef {'http' | 'https' | 'socks4' | 'socks5'} ProxyProtocol
  * @typedef {'round-robin' | 'random'} RotationMode
  *
- * @typedef {Object} ProxySettings
+ * @typedef {Object} ProxySettings 
  * @property {ProxyProtocol} [protocol='http']
  * @property {boolean} [enableProxy=true]
  * @property {RotationMode} [rotationMode='round-robin']
