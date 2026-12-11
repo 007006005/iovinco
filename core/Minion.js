@@ -87,7 +87,7 @@ export class Minion {
     this.playerCells = [];
     this.encryptionKey = 0;
     this.decryptionKey = 0;
-    this.followMouse = false;
+    this.followMouse = true;
     this.errorTimeout = null;
     this.spawnTimeout = null;
     this.isConnected = false;
@@ -238,6 +238,7 @@ export class Minion {
         this.myCellIds[cellId] = cellId;
         if (!this.isAlive) {
           this.isAlive = true;
+          this.followMouse = true;
           this.setActiveState(true);
           this.spawnMassLogged = false;
           this.reached134Logged = false;
@@ -248,12 +249,6 @@ export class Minion {
           if (!this.client.startedBots && !this.client.stoppedBots) {
             this.client.startedBots = true;
             logger.info("Bots started.");
-          }
-          if (!this.followMouseTimeout && !this.followMouse) {
-            this.followMouseTimeout = setTimeout(
-              () => (this.followMouse = true),
-              7000
-            );
           }
           if (this.t !== -1) {
             manager.requestLogin(this.t, (loginBuffer) => {
@@ -560,29 +555,32 @@ export class Minion {
     }
     return enemies;
   }
-  nearestPlayer(x, y, size) {
-    const maxDistance = 2000;
-    const dxToMouse = this.client.userX / this.rX - x;
-    const dyToMouse = this.client.userY / this.rY - y;
-    const mouseDistance = 1 + Math.hypot(dxToMouse, dyToMouse);
-    let moveX = dxToMouse / mouseDistance;
-    let moveY = dyToMouse / mouseDistance;
+  getFollowTarget(x, y, size) {
+    const rawX = Number.isFinite(this.client?.userX) ? this.client.userX : 0;
+    const rawY = Number.isFinite(this.client?.userY) ? this.client.userY : 0;
+    const safeRx = this.rX || 1;
+    const safeRy = this.rY || 1;
+    const followX = rawX / safeRx + (this.offsetX || 0);
+    const followY = rawY / safeRy + (this.offsetY || 0);
     const enemies = this.checkEnemies(x, y, size);
     if (enemies.length === 0) {
-      return {
-        x: this.client.userX / this.rX + this.offsetX,
-        y: this.client.userY / this.rY + this.offsetY,
-      };
+      return { x: followX, y: followY };
     }
+    let dodgeX = 0;
+    let dodgeY = 0;
     for (const { dx, dy, distance, sizeRatio } of enemies) {
+      const safeDist = Math.max(1, distance);
       const force = -10 * sizeRatio;
-      moveX += ((dx / distance) * force) / distance;
-      moveY += ((dy / distance) * force) / distance;
+      dodgeX += ((dx / safeDist) * force) / safeDist;
+      dodgeY += ((dy / safeDist) * force) / safeDist;
     }
-    const totalForce = 1 + Math.hypot(moveX, moveY);
-    const targetX = x + (moveX / totalForce) * maxDistance;
-    const targetY = y + (moveY / totalForce) * maxDistance;
-    return { x: targetX, y: targetY };
+    return {
+      x: followX + dodgeX * 400,
+      y: followY + dodgeY * 400,
+    };
+  }
+  nearestPlayer(x, y, size) {
+    return this.getFollowTarget(x, y, size);
   }
   nearestEntity(type, x, y, size) {
     let nearest = null;
@@ -626,7 +624,12 @@ export class Minion {
     return { distance: minDistance, entity: nearest };
   }
   move() {
-    if (this.isClosed || !this.isAlive || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (
+      this.isClosed ||
+      !this.isAlive ||
+      !this.ws ||
+      this.ws.readyState !== WebSocket.OPEN
+    ) {
       this.clearIntervals();
       return;
     }
@@ -641,60 +644,23 @@ export class Minion {
     }
     center.x /= cellCount;
     center.y /= cellCount;
-    const playerTarget = this.nearestPlayer(center.x, center.y, center.size);
-    const foodTarget = this.nearestEntity(
-      "isFood",
-      center.x,
-      center.y,
-      center.size
-    );
-    const virusTarget = this.nearestEntity(
-      "isVirus",
-      center.x,
-      center.y,
-      center.size
-    );
+
+    // Follow puro sul cursore: nessuna deviazione verso cibo o virus
+    const cursorTarget = this.getFollowTarget(center.x, center.y, center.size);
     const mouseDistance = helper.calculateDistance(
       center.x,
       center.y,
-      this.client.userX / this.rX,
-      this.client.userY / this.rY
+      cursorTarget.x,
+      cursorTarget.y
     );
-    let targetX = playerTarget.x;
-    let targetY = playerTarget.y;
     this.isNearMouse =
       mouseDistance < 4000 + helper.size2mass(center.size) * 0.5;
-    if (!this.client.isAlive) {
-      targetX = playerTarget.x;
-      targetY = playerTarget.y;
-    }
-    if (this.followMouse) {
-      const useAI = this.client.botAi;
-      const useVShield = this.client.botVShield;
-      if (useAI && useVShield) {
-        if (virusTarget.entity) {
-          targetX = virusTarget.entity.x;
-          targetY = virusTarget.entity.y;
-        } else if (foodTarget.entity) {
-          targetX = foodTarget.entity.x;
-          targetY = foodTarget.entity.y;
-        }
-      } else if (!useAI && useVShield) {
-        if (virusTarget.entity && virusTarget.distance < 10000) {
-          targetX = virusTarget.entity.x;
-          targetY = virusTarget.entity.y;
-        }
-      } else if (useAI && !useVShield) {
-        if (foodTarget.entity) {
-          targetX = foodTarget.entity.x;
-          targetY = foodTarget.entity.y;
-        }
-      }
-    } else if (foodTarget.entity) {
-      targetX = foodTarget.entity.x;
-      targetY = foodTarget.entity.y;
-    }
-    const moveBuffer = buffers.moveTo(targetX, targetY, this.decryptionKey);
+
+    const moveBuffer = buffers.moveTo(
+      cursorTarget.x,
+      cursorTarget.y,
+      this.decryptionKey
+    );
     if (moveBuffer) {
       this.send(moveBuffer, true);
     }
