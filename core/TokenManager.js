@@ -7,7 +7,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { config, proxyRotator } from "./index.js";
+import { config, proxyRotator } from "../config/index.js";
 import { logger } from "../utils/index.js";
 
 let UndiciProxyAgent = null;
