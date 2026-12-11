@@ -1,13 +1,24 @@
-// TokenManager.js — VERSIONE PRIVACY
+// TokenManager.js — VERSIONE PRIVACY + PROXY ROTATOR
 // ---------------------------------------------------------------------
 // I token vengono letti e gestiti SOLO in locale.
 // Nessuna connessione a svr99.xevbots.com o ad altri server esterni:
 // la lista dei token non esce mai dal tuo computer.
+// Se VERIFY_WITH_FACEBOOK è true, la verifica verso Facebook può usare
+// proxyRotator quando proxySettings.enableProxy è attivo.
 // ---------------------------------------------------------------------
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { config, proxyRotator } from "../config/index.js";
 import { logger } from "../utils/index.js";
+
+let UndiciProxyAgent = null;
+try {
+  const undici = await import("undici");
+  UndiciProxyAgent = undici.ProxyAgent || null;
+} catch {
+  UndiciProxyAgent = null;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tokensFilePath = path.join(__dirname, "../data/tokens.json");
@@ -19,11 +30,6 @@ const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 // considerati validi).
 const VERIFY_WITH_FACEBOOK = true;
 
-// Normalizza la lista dei token letta dal file. Supporta diversi formati:
-//   [ "TOKEN1", "TOKEN2" ]
-//   [ { "token": "TOKEN1" }, { "token": "TOKEN2" } ]
-//   "TOKEN1"   (un singolo token come testo)
-//   { "token": "TOKEN1" }
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
     return raw
@@ -47,7 +53,6 @@ export default class TokenManager {
     this.load();
   }
 
-  // Legge la lista locale dei token. I token restano in memoria.
   load() {
     try {
       const raw = JSON.parse(fs.readFileSync(tokensFilePath, "utf-8"));
@@ -61,14 +66,16 @@ export default class TokenManager {
     }
   }
 
-  // Verifica i token senza inviare nulla a server di gioco.
+  getNextProxy() {
+    if (!config?.proxySettings?.enableProxy) {
+      return null;
+    }
+    return proxyRotator.next();
+  }
+
   async checkTokens(callback) {
     let validCount = 0;
     if (!VERIFY_WITH_FACEBOOK) {
-      // Nome UNIVOCO per ogni token (token-0, token-1, ...): in questo
-      // modo il mass boost viene attivato e tracciato per OGNI singolo
-      // token (ognuno ha la sua voce in boost.json), invece di essere
-      // condiviso sotto un unico nome "token".
       this.valid = this.tokens.map((token, i) => ({
         id: String(i),
         name: "token-" + i,
@@ -77,8 +84,10 @@ export default class TokenManager {
       validCount = this.valid.length;
     } else {
       const valid = [];
-      for (const token of this.tokens) {
-        const result = await verifyToken(token);
+      for (let i = 0; i < this.tokens.length; i++) {
+        const token = this.tokens[i];
+        const proxyUrl = this.getNextProxy();
+        const result = await verifyToken(token, proxyUrl, i);
         if (result) {
           valid.push(result);
           validCount++;
@@ -87,12 +96,11 @@ export default class TokenManager {
       this.valid = valid;
     }
     logger.info(
-      `TokenManager: ${validCount} token validi (verificati in locale)`
+      `TokenManager: ${validCount} token validi su ${this.tokens.length}`
     );
     if (typeof callback === "function") callback(validCount);
   }
 
-  // Assegna l'indice del prossimo token libero, o -1 se nessuno disponibile.
   t() {
     for (let i = 0; i < this.valid.length; i++) {
       if (!this.ut[i]) {
@@ -107,35 +115,49 @@ export default class TokenManager {
     delete this.ut[index];
   }
 
-  clearTokenUsage() {}
+  clearTokenUsage() {
+    this.ut = {};
+  }
 
-  // Le seguenti funzioni erano usate per pilotare il server esterno
-  // svr99.xevbots.com (mass boost, login, skin). Ora NON inviano nulla:
-  // se vuoi mantenere i token privati, queste azioni restano inattive.
   requestLogin() {}
   buyMassBoost() {}
   setMassBoostExpire() {}
   changeSkin() {}
 }
 
-// Verifica un singolo token contro Facebook.
-// - Se Facebook risponde con un errore, il token è da scartare.
-// - Se risponde con un id, il token è valido (il nome è opzionale).
-// - Se la rete non raggiunge Facebook, il token viene comunque
-//   considerato valido: meglio non perderlo per un problema di rete.
-async function verifyToken(token) {
+async function verifyToken(token, proxyUrl = null, index = 0) {
+  let dispatcher = null;
   try {
+    const fetchOptions = {};
+    if (proxyUrl && UndiciProxyAgent) {
+      dispatcher = new UndiciProxyAgent(proxyUrl);
+      fetchOptions.dispatcher = dispatcher;
+    }
+
     const res = await fetch(
-      "https://graph.facebook.com/me?access_token=" + token
+      "https://graph.facebook.com/me?access_token=" + encodeURIComponent(token),
+      fetchOptions
     );
     const j = await res.json();
-    if (j && j.error) return null;
-    if (j && j.id) return { id: j.id, name: j.name || "token", token };
+
+    if (j && j.error) {
+      logger.warn(
+        `TokenManager: token #${index} non valido (${j.error.message || j.error.code || "errore Facebook"})`
+      );
+      return null;
+    }
+    if (j && j.id) {
+      return { id: j.id, name: j.name || `token-${index}`, token };
+    }
     return null;
-  } catch {
+  } catch (err) {
     logger.warn(
-      "TokenManager: Facebook non raggiungibile — token considerato valido senza verifica"
+      `TokenManager: errore verifica token #${index} (${err?.message || "rete non raggiungibile"}) — considerato valido in fallback`
     );
-    return { id: "", name: "token", token };
+    return { id: "", name: `token-${index}`, token };
+  } finally {
+    if (dispatcher && typeof dispatcher.close === "function") {
+      await dispatcher.close().catch(() => {});
+    }
   }
 }
