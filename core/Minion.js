@@ -6,6 +6,13 @@ import { buffers, helper, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
 
 const MAX_BONUS_SPAWN_MASS = 134;
+const SPLIT_COOLDOWN_MS = 1200;
+const SPLIT_MAX_DISTANCE = 450;
+const SPLIT_SIZE_RATIO = 1.35;
+const VIRUS_SEARCH_RADIUS = 1400;
+const VIRUS_PUSH_OFFSET = 140;
+const EJECT_COOLDOWN_MS = 140;
+const EJECT_MIN_SIZE = 85;
 const activeMinions = new Set();
 let lastLoggedActiveSummary = "";
 
@@ -59,9 +66,12 @@ export class Minion {
   targetSpawnMass;
   spawnMassLogged;
   reached134Logged;
+  lastSplitAt;
+  lastEjectAt;
   moveInt;
   moveInterval;
   errorTimeout;
+  reconnectTimeout;
   myCellIds;
   followMouseTimeout;
   spawnTimeout;
@@ -89,6 +99,7 @@ export class Minion {
     this.decryptionKey = 0;
     this.followMouse = false;
     this.errorTimeout = null;
+    this.reconnectTimeout = null;
     this.spawnTimeout = null;
     this.isConnected = false;
     this.isNearMouse = false;
@@ -98,6 +109,8 @@ export class Minion {
     this.applyMassProfile();
     this.spawnMassLogged = false;
     this.reached134Logged = false;
+    this.lastSplitAt = 0;
+    this.lastEjectAt = 0;
     this.followMouseTimeout = null;
     this.proxyAgent = helper.getProxy();
     this.connect();
@@ -151,6 +164,143 @@ export class Minion {
       logActiveBotsCount();
     }
   }
+  isPlayerKillEnabled() {
+    const c = this.client;
+    if (!c) return false;
+    return Boolean(c.playerKill || c.killPlayer || c.killMode);
+  }
+  getPlayerKillTargetName() {
+    const c = this.client;
+    if (!c) return "";
+    const rawName =
+      c.killTarget ||
+      c.targetPlayer ||
+      c.playerKillTarget ||
+      c.killPlayerName ||
+      "";
+    return typeof rawName === "string" ? rawName.trim() : "";
+  }
+  getPlayerKillTarget(center) {
+    if (!this.isPlayerKillEnabled()) return null;
+    const targetName = this.getPlayerKillTargetName();
+    if (!targetName) return null;
+
+    const normalizedTarget = unescape(encodeURIComponent(targetName)).toLowerCase();
+    let bestPlayerCell = null;
+    let bestPlayerDist = Infinity;
+
+    for (const cell of Object.values(this.playerCells)) {
+      if (!cell || cell.isMine || cell.isFood || cell.isVirus) continue;
+      const cellName = (cell.name || "").trim().toLowerCase();
+      if (!cellName || cellName !== normalizedTarget) continue;
+      if (cell.size <= 0) continue;
+
+      const dist = helper.calculateDistance(center.x, center.y, cell.x, cell.y);
+      if (dist < bestPlayerDist) {
+        bestPlayerDist = dist;
+        bestPlayerCell = cell;
+      }
+    }
+
+    if (!bestPlayerCell) return null;
+
+    let nearestVirus = null;
+    let nearestVirusToPlayerDist = Infinity;
+
+    for (const cell of Object.values(this.playerCells)) {
+      if (!cell || !cell.isVirus) continue;
+      const distToPlayer = helper.calculateDistance(
+        bestPlayerCell.x,
+        bestPlayerCell.y,
+        cell.x,
+        cell.y
+      );
+      if (distToPlayer <= VIRUS_SEARCH_RADIUS && distToPlayer < nearestVirusToPlayerDist) {
+        nearestVirusToPlayerDist = distToPlayer;
+        nearestVirus = cell;
+      }
+    }
+
+    if (nearestVirus) {
+      const dx = bestPlayerCell.x - nearestVirus.x;
+      const dy = bestPlayerCell.y - nearestVirus.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = dx / len;
+      const dirY = dy / len;
+      return {
+        x: nearestVirus.x - dirX * VIRUS_PUSH_OFFSET,
+        y: nearestVirus.y - dirY * VIRUS_PUSH_OFFSET,
+        hasVirus: true,
+      };
+    }
+
+    return {
+      x: bestPlayerCell.x,
+      y: bestPlayerCell.y,
+      hasVirus: false,
+    };
+  }
+  tryEjectMass(center, killTarget) {
+    if (!killTarget || !killTarget.hasVirus) return;
+    if (center.size < EJECT_MIN_SIZE) return;
+
+    const ejectFn =
+      typeof buffers.eject === "function"
+        ? buffers.eject
+        : typeof buffers.ejectMass === "function"
+        ? buffers.ejectMass
+        : null;
+    if (!ejectFn) return;
+
+    const now = Date.now();
+    if (now - this.lastEjectAt < EJECT_COOLDOWN_MS) return;
+
+    const ejectBuffer = ejectFn();
+    if (ejectBuffer) {
+      this.lastEjectAt = now;
+      this.send(ejectBuffer, true);
+    }
+  }
+  trySplitOnPrey(center, cellCount, prey) {
+    if (!prey?.entity || cellCount !== 1) return;
+    if (typeof buffers.split !== "function") return;
+    const now = Date.now();
+    if (now - this.lastSplitAt < SPLIT_COOLDOWN_MS) return;
+    if (prey.distance > SPLIT_MAX_DISTANCE) return;
+    if (center.size < prey.entity.size * SPLIT_SIZE_RATIO) return;
+
+    const enemies = this.checkEnemies(center.x, center.y, center.size);
+    if (enemies.length > 0) return;
+
+    const splitBuffer = buffers.split();
+    if (splitBuffer) {
+      this.lastSplitAt = now;
+      this.send(splitBuffer, true);
+    }
+  }
+  scheduleReplacementBot() {
+    const fbSettings = config.facebookBotSettings;
+    if (!this.client || this.client.stoppedBots) return;
+    if (fbSettings.autoReconnect === false) return;
+
+    const maxBots = fbSettings.maxBots ?? 5000;
+    const currentBotsCount = Array.isArray(this.client.bots)
+      ? this.client.bots.length
+      : activeMinions.size;
+
+    if (currentBotsCount >= maxBots) return;
+
+    const delay = Math.max(0, fbSettings.reconnectDelay ?? 0);
+    this.reconnectTimeout = setTimeout(() => {
+      if (!this.client || this.client.stoppedBots || !this.client.server) return;
+      try {
+        const replacement = new Minion(this.client);
+        if (Array.isArray(this.client.bots)) {
+          this.client.bots.push(replacement);
+        }
+      } catch {}
+    }, delay);
+  }
   connect() {
     if (!this.client?.server) return;
     this.ws = new WebSocket(this.client.server, {
@@ -179,12 +329,19 @@ export class Minion {
     this.send(buffers.protocolKey());
   }
   onclose() {
+    const alreadyClosed = this.isClosed;
     this.isClosed = true;
     this.isAlive = false;
     this.setActiveState(false);
     this.clearIntervals();
     this.clearTimeouts();
-    this.client.connectedBots = Math.max(0, this.client.connectedBots - 1);
+    if (this.client) {
+      this.client.connectedBots = Math.max(0, (this.client.connectedBots || 0) - 1);
+      if (Array.isArray(this.client.bots)) {
+        const idx = this.client.bots.indexOf(this);
+        if (idx !== -1) this.client.bots.splice(idx, 1);
+      }
+    }
     if (this.t !== -1) {
       const assignedToken = this.t;
       this.t = -1;
@@ -192,21 +349,29 @@ export class Minion {
       this.accountLevel = "GUEST";
       manager.releaseToken(assignedToken);
     }
+    if (!alreadyClosed) {
+      this.scheduleReplacementBot();
+    }
   }
   onerror() {
-    this.isClosed = true;
     this.isAlive = false;
     this.setActiveState(false);
-    this.clearTimeouts();
     this.clearIntervals();
-    this.errorTimeout = setTimeout(() => {
-      if (
-        this.ws?.readyState === WebSocket.CONNECTING ||
-        this.ws?.readyState === WebSocket.OPEN
-      ) {
-        this.ws.close();
-      }
-    }, 1000);
+    if (!this.errorTimeout) {
+      this.errorTimeout = setTimeout(() => {
+        this.errorTimeout = null;
+        if (
+          this.ws?.readyState === WebSocket.CONNECTING ||
+          this.ws?.readyState === WebSocket.OPEN
+        ) {
+          try {
+            this.ws.close();
+          } catch {}
+        } else if (!this.isClosed) {
+          this.onclose();
+        }
+      }, 500);
+    }
   }
   onmessage({ data: buffer }) {
     if (!buffer) return;
@@ -689,6 +854,7 @@ export class Minion {
     center.y /= cellCount;
 
     const cursorTarget = this.getFollowTarget(center.x, center.y, center.size);
+    const killTarget = this.getPlayerKillTarget(center);
     const foodTarget = this.nearestEntity(
       "isFood",
       center.x,
@@ -721,12 +887,17 @@ export class Minion {
     const useAI = Boolean(this.client?.botAi);
     const useVShield = Boolean(this.client?.botVShield);
 
-    if (useVShield && virusTarget.entity && virusTarget.distance < 10000) {
+    if (killTarget) {
+      targetX = killTarget.x;
+      targetY = killTarget.y;
+      this.tryEjectMass(center, killTarget);
+    } else if (useVShield && virusTarget.entity && virusTarget.distance < 10000) {
       targetX = virusTarget.entity.x;
       targetY = virusTarget.entity.y;
     } else if (useAI && minionPrey.entity) {
       targetX = minionPrey.entity.x;
       targetY = minionPrey.entity.y;
+      this.trySplitOnPrey(center, cellCount, minionPrey);
     } else if (useAI && foodTarget.entity) {
       targetX = foodTarget.entity.x;
       targetY = foodTarget.entity.y;
@@ -758,6 +929,10 @@ export class Minion {
     if (this.errorTimeout) {
       clearTimeout(this.errorTimeout);
       this.errorTimeout = null;
+    }
+    if (this.reconnectTimeout) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = null;
     }
     if (this.followMouseTimeout) {
       clearTimeout(this.followMouseTimeout);
