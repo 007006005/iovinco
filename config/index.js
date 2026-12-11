@@ -73,6 +73,4 @@ export const config = {
         path: '/stats',
     },
 };
-```[cite: 5]
 
-Prima di fare commit e push, controlla che la fine di `config/index.js` termini esattamente con `};` e non contenga `###` o `import `.
