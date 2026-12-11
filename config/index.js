@@ -41,7 +41,7 @@ export const config = {
     },
     proxySettings: {
         protocol: "http",
-        enableProxy: false,
+        enableProxy: true,
         // Ruota proxy round-robin invece di shift/push (non consuma la lista)
         rotationMode: "round-robin",
         // Percorso opzionale a un file di proxy (es. "data/proxies.txt" o "data/proxies.json")
@@ -66,7 +66,7 @@ export const config = {
         botAmount: 10,
         // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
         maxBots: 5000,
-        // true = usa i token Facebook dal file data/tokens.json per alcuni bot
+        // true = usa i token Facebook dal file data/tokens.json per tutti i bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
         skin: {
@@ -122,3 +122,7 @@ const combinedProxies = [
 // Istanza condivisa pronta all'uso nel modulo bot / server:
 // const proxyUrl = proxyRotator.next();
 export const proxyRotator = new ProxyRotator(combinedProxies, config.proxySettings);
+```[cite: 1]
+
+### Nota importante sul modulo dei bot
+`TokenManager` fornisce il token tramite `t()` e `this.valid[idx].token`: affinché **ogni** bot lo riceva davvero alla nascita, anche il file che crea il singolo bot deve chiamare `tokenManager.t()` (e non assegnare il token solo a una percentuale o solo quando `t() >= 0` senza fallback). Se vuoi che controlli o aggiorni anche il file che crea i bot, incollalo pure qui.
