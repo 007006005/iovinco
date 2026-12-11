@@ -1,15 +1,13 @@
-// TokenManager.js — VERSIONE PRIVACY + PROXY ROTATOR
+// TokenManager.js — VERSIONE PRIVACY + PROXY ROTATOR + TOKEN PER TUTTI I BOT
 // ---------------------------------------------------------------------
 // I token vengono letti e gestiti SOLO in locale.
 // Nessuna connessione a svr99.xevbots.com o ad altri server esterni:
 // la lista dei token non esce mai dal tuo computer.
-// Se VERIFY_WITH_FACEBOOK è true, la verifica verso Facebook può usare
-// proxyRotator quando proxySettings.enableProxy è attivo.
 // ---------------------------------------------------------------------
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { config, proxyRotator } from "../config/index.js";
+import { config, proxyRotator } from "./index.js";
 import { logger } from "../utils/index.js";
 
 let UndiciProxyAgent = null;
@@ -30,6 +28,10 @@ const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 // considerati validi).
 const VERIFY_WITH_FACEBOOK = false;
 
+// Se true, quando tutti i token sono già in uso (o i bot sono più dei token),
+// t() assegna comunque un token valido a rotazione invece di restituire -1.
+const REUSE_TOKENS_WHEN_EXHAUSTED = true;
+
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
     return raw
@@ -49,10 +51,12 @@ export default class TokenManager {
   constructor() {
     this.tokens = []; // lista completa letta dal file
     this.valid = []; // token validi, solo in memoria
-    this.ut = {}; // indice -> nome account (in uso)
+    this.ut = {}; // indice -> { name, count } (in uso)
+    this._rrCursor = 0; // cursore per rotazione quando si riutilizzano i token
     this.load();
   }
 
+  // Legge la lista locale dei token. I token restano in memoria.
   load() {
     try {
       const raw = JSON.parse(fs.readFileSync(tokensFilePath, "utf-8"));
@@ -66,6 +70,7 @@ export default class TokenManager {
     }
   }
 
+  // Restituisce il prossimo proxy dal rotator se abilitato, altrimenti null.
   getNextProxy() {
     if (!config?.proxySettings?.enableProxy) {
       return null;
@@ -73,6 +78,7 @@ export default class TokenManager {
     return proxyRotator.next();
   }
 
+  // Verifica i token senza inviare nulla a server di gioco.
   async checkTokens(callback) {
     let validCount = 0;
     if (!VERIFY_WITH_FACEBOOK) {
@@ -95,28 +101,54 @@ export default class TokenManager {
       }
       this.valid = valid;
     }
+    this._rrCursor = 0;
     logger.info(
       `TokenManager: ${validCount} token validi su ${this.tokens.length}`
     );
     if (typeof callback === "function") callback(validCount);
   }
 
+  // Assegna sempre un indice di token valido finché this.valid non è vuoto:
+  // prima cerca un token libero, poi (se REUSE_TOKENS_WHEN_EXHAUSTED è true)
+  // ruota tra i token validi così ogni bot nasce comunque con un token.
   t() {
+    if (!Array.isArray(this.valid) || this.valid.length === 0) {
+      return -1;
+    }
+
     for (let i = 0; i < this.valid.length; i++) {
       if (!this.ut[i]) {
-        this.ut[i] = { name: this.valid[i].name };
+        this.ut[i] = { name: this.valid[i].name, count: 1 };
         return i;
       }
     }
-    return -1;
+
+    if (!REUSE_TOKENS_WHEN_EXHAUSTED) {
+      return -1;
+    }
+
+    const idx = this._rrCursor % this.valid.length;
+    this._rrCursor = (this._rrCursor + 1) % this.valid.length;
+    this.ut[idx] = {
+      name: this.valid[idx].name,
+      count: (this.ut[idx]?.count || 0) + 1,
+    };
+    return idx;
   }
 
   releaseToken(index) {
-    delete this.ut[index];
+    if (index === undefined || index === null || index < 0) return;
+    if (!this.ut[index]) return;
+    if ((this.ut[index].count || 1) > 1) {
+      this.ut[index].count -= 1;
+    } else {
+      delete this.ut[index];
+    }
   }
 
   clearTokenUsage() {
     this.ut = {};
+    this._rrCursor = 0;
   }
 
   requestLogin() {}
