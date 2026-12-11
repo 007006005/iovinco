@@ -1,75 +1,157 @@
-// config/index.js — ZeroExtens Bots PRO (improved)
-// FIX velocità spawn: spawnDelay 300 -> 0 (respawn immediato, massima velocità).
-export const config = {
-    serverSettings: {
-        port: 3000,
-        secure: false,
-        keyPath: 'path/to/privkey.pem',
-        certPath: 'path/to/fullchain.pem',
-        // Numero massimo di client contemporanei (protezione DDoS leggero)
-        maxClients: 200,
-        // Heartbeat interval ms per rilevare client zombie
-        heartbeatInterval: 1000,
-    },
-    proxySettings: {
-        protocol: "http",
-        enableProxy: false,
-        // Ruota proxy round-robin invece di shift/push (non consuma la lista)
-        rotationMode: "round-robin",
-    },
-    facebookBotSettings: {
-        // Quanti bot lanciare se il client (interfaccia del gioco) non ne
-        // specifica un numero: basta cambiare questo valore.
-        botAmount: 10,
-        // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
-        maxBots: 5000,
-        // true = usa i token Facebook dal file data/tokens.json per alcuni bot
-        // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
-        useFacebookTokens: true,
-        skin: {
-            // Lista completa skin disponibili nel gioco
-            names: [
-                'fly', 'spider', 'lizard', 'bat', 'snake', 'fox', 'coyote',
-                'hunter', 'sumo', 'bear', 'cougar', 'panther', 'lion',
-                'crocodile', 'shark', 'mammoth', 'raptor', 't_rex', 'kraken',
-                'tiny_fairy', 'small_goblin', 'young_elf', 'grove_spirit',
-                'mystical_dwarf', 'brave_halfling', 'wild_werewolf',
-                'powerful_sorcerer', 'stealthy_assassin', 'valiant_knight',
-                // Nuove skin aggiunte
-                'shadow_wolf', 'fire_dragon', 'ice_phoenix', 'thunder_eagle',
-                'poison_scorpion', 'golden_tiger', 'dark_knight', 'arcane_mage',
-            ],
-            enable: true,
-            // Se true usa la skin passata dal client (campo xev-bot-skin)
-            // Se false usa sempre una skin casuale dalla lista
-            preferClientSkin: true,
-        },
-        useMassBoost: true,
-        // Massa iniziale base e moltiplicatore bonus allo spawn (134 * 3 = 402)
-        initialSpawnMass: 134,
-        spawnMassMultiplier: 3,
-        // Massa massima da impostare quando il client attiva maxMassMode
-        // delt.io/doublesplit/agar con token FB: 150
-        maxMassValues: {
-            delt: 134,
-            agar: 134,
-            doublesplit: 134,
-        },
-        // FIX: delay in ms tra uno spawn e il successivo (anti-flood).
-        // Prima era 300; ora 0 per respawn immediato (massima velocità).
-        spawnDelay: 0,
-        // Quante volte un bot può morire prima di fermarsi (0 = infinito)
-        maxDeaths: 0,
-        // Auto-reconnect se il WS cade
-        autoReconnect: true,
-        // FIX riconnessione rapida: delay base ridotto e niente backoff lungo.
-        reconnectDelay: 0,
-        // 0 = infinite retries (bots never give up reconnecting)
-        maxReconnectAttempts: Infinity,
-    },
-    // Statistiche esposte via HTTP /stats (JSON)
-    stats: {
-        enable: true,
-        path: '/stats',
-    },
-};
+import { WebSocket } from "ws";
+import { Minion } from "./Minion.js";
+import { buffers, logger } from "../utils/index.js";
+import { config } from "../config/index.js";
+import { SmartBuffer } from "smart-buffer";
+
+export default class Client {
+  ws;
+  bots;
+  userX;
+  userY;
+  botAi;
+  botName;
+  botAmount;
+  initialSpawnMass;
+  spawnMassMultiplier;
+  targetSpawnMass;
+  isAlive;
+  rQuadrant;
+  playerName;
+  botVShield;
+  startedBots;
+  stoppedBots;
+  connectedBots;
+  server;
+  botTimeout;
+  botInt;
+  countInt;
+
+  constructor(ws) {
+    this.ws = ws;
+    this.bots = [];
+    this.userX = 0;
+    this.userY = 0;
+    this.botAi = false;
+    this.server = null;
+    this.botName = "ȤÊɌØ IS GOD";
+    this.botAmount = config.facebookBotSettings.botAmount;
+    this.initialSpawnMass = config.facebookBotSettings.initialSpawnMass ?? 134;
+    this.spawnMassMultiplier = config.facebookBotSettings.spawnMassMultiplier ?? 3;
+    this.targetSpawnMass = this.initialSpawnMass * this.spawnMassMultiplier;
+    this.rQuadrant = 0;
+    this.botInt = null;
+    this.playerName = "ȤÊɌØ IS GOD";
+    this.countInt = null;
+    this.botTimeout = [];
+    this.isAlive = false;
+    this.connectedBots = 0;
+    this.botVShield = false;
+    this.stoppedBots = true;
+    this.startedBots = false;
+  }
+
+  async handleMessage(buffer) {
+    const reader = SmartBuffer.fromBuffer(buffer);
+    const opcode = reader.readUInt8();
+    switch (opcode) {
+      case 0:
+        this.server = reader.readStringNT();
+        this.botName = reader.readStringNT();
+        this.botAmount = reader.readUInt16LE();
+        // Tetto massimo: se il client chiede più di maxBots, usa maxBots.
+        this.botAmount = Math.max(
+          1,
+          Math.min(this.botAmount, config.facebookBotSettings.maxBots)
+        );
+        this.startBots();
+        break;
+      case 1:
+        this.stopBots();
+        break;
+      case 2:
+        reader.readUInt8() == 1
+          ? (this.botAi = !!reader.readUInt8())
+          : (this.botVShield = !!reader.readUInt8());
+        break;
+      case 3:
+        for (const bot of this.bots)
+          if (
+            bot.ws?.readyState === 1 &&
+            bot.isAlive &&
+            !this.botAi &&
+            bot.isNearMouse &&
+            bot.followMouse
+          )
+            bot.send(buffers.eject(), true);
+        break;
+      case 4:
+        for (const bot of this.bots)
+          if (
+            bot.ws?.readyState === 1 &&
+            bot.isAlive &&
+            !this.botAi &&
+            bot.isNearMouse &&
+            bot.followMouse
+          )
+            bot.send(buffers.split(), true);
+        break;
+      case 5:
+        this.userX = reader.readInt32LE();
+        this.userY = reader.readInt32LE();
+        break;
+      case 6:
+        this.isAlive = !!reader.readUInt8();
+        this.playerName = reader.readStringNT();
+        break;
+      case 7:
+        this.rQuadrant = reader.readUInt8();
+        break;
+    }
+  }
+
+  startBots() {
+    if (!this.startedBots) {
+      this.stoppedBots = false;
+      const maxBots = this.botAmount;
+      this.botInt = setInterval(() => {
+        if (this.connectedBots < maxBots && this.bots.length < maxBots) {
+          this.bots.push(new Minion(this));
+        }
+      }, 300);
+      this.countInt = setInterval(() => {
+        this.bots = this.bots.filter((bot) => !bot.isClosed);
+        const aliveBots = this.bots.filter(
+          (bot) => bot.ws?.readyState === WebSocket.OPEN && bot.isAlive
+        ).length;
+        const facebookBots = this.bots.filter(
+          (bot) =>
+            bot.ws?.readyState === WebSocket.OPEN &&
+            bot.isAlive &&
+            bot.facebookBots
+        ).length;
+        this.ws?.send(
+          buffers.sendBotCount(`${aliveBots}/${facebookBots}/${maxBots}`)
+        );
+      }, 300);
+      logger.info(`Client Starting Bots.`);
+    }
+  }
+
+  stopBots() {
+    if (this.startedBots || !this.stoppedBots) {
+      clearInterval(this.botInt);
+      clearInterval(this.countInt);
+      this.botTimeout.forEach((id) => clearTimeout(id));
+      this.bots.forEach((bot) => bot.stop());
+      this.botInt = null;
+      this.countInt = null;
+      this.bots.length = 0;
+      this.stoppedBots = true;
+      this.startedBots = false;
+      this.botTimeout.length = 0;
+      this.ws?.send(Buffer.from([1]));
+      logger.warn(`Client Bots Stopped!`);
+    }
+  }
+}
