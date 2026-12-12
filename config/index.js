@@ -2,41 +2,30 @@
 // FIX velocità spawn: spawnDelay 300 -> 0 (respawn immediato, massima velocità).
 export const config = {
     serverSettings: {
-        port: 8080,
+        port: 802,
         secure: false,
         keyPath: 'path/to/privkey.pem',
         certPath: 'path/to/fullchain.pem',
         // Numero massimo di client contemporanei (protezione DDoS leggero)
-        maxClients: 1000,
+        maxClients: 1,
         // Heartbeat interval ms per rilevare client zombie
-        heartbeatInterval: 300,
+        heartbeatInterval: 1000,
     },
-  proxySettings: {
-    scrape: true,
-      timeout: 20,
-        protocol: "https",
+    proxySettings: {
+        protocol: "http",
         enableProxy: false,
-    },
-    tokenPoolSettings: {
-        // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
-        maxTokens: 500,
-        maxConcurrentMaxBots: 2000,
+        // Ruota proxy round-robin invece di shift/push (non consuma la lista)
+        rotationMode: "round-robin",
     },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
         // specifica un numero: basta cambiare questo valore.
-        botAmount: 2000,
+        botAmount: 100,
         // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
         maxBots: 5000,
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
-        // Profilo account con token Facebook: tetto massimo bonus 134
-        facebookAccountProfile: {
-            maxLevel: 1005,
-            spawnMass: 134,
-            targetMass: 134,
-        },
         skin: {
             // Lista completa skin disponibili nel gioco
             names: [
@@ -56,11 +45,8 @@ export const config = {
             preferClientSkin: true,
         },
         useMassBoost: true,
-        // Massa bonus massima allo spawn: 134
-        initialSpawnMass: 134,
-        spawnMassMultiplier: 30,
-        targetSpawnMass: 134,
         // Massa massima da impostare quando il client attiva maxMassMode
+        // delt.io/doublesplit/agar con token FB: 150
         maxMassValues: {
             delt: 134,
             agar: 134,
@@ -72,11 +58,11 @@ export const config = {
         // Quante volte un bot può morire prima di fermarsi (0 = infinito)
         maxDeaths: 0,
         // Auto-reconnect se il WS cade
-        autoReconnect: false,
+        autoReconnect: true,
         // FIX riconnessione rapida: delay base ridotto e niente backoff lungo.
         reconnectDelay: 0,
         // 0 = infinite retries (bots never give up reconnecting)
-        maxReconnectAttempts: 0,
+        maxReconnectAttempts: Infinity,
     },
     // Statistiche esposte via HTTP /stats (JSON)
     stats: {

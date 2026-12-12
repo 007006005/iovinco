@@ -52,7 +52,7 @@ server.on('request', (req, res) => {
 // ═══ WebSocket ═══
 wss.on('connection', (ws) => {
   // Limite massimo client
-  const maxC = config.serverSettings.maxClients || 500;
+  const maxC = config.serverSettings.maxClients || 50;
   if (globalStats.connectedClients >= maxC) {
     logger.warn(`Max clients (${maxC}) reached, rejecting connection`);
     ws.close(1013, 'Server full');

@@ -1,29 +1,29 @@
+// TokenManager.js — VERSIONE PRIVACY
+// ---------------------------------------------------------------------
+// I token vengono letti e gestiti SOLO in locale.
+// Nessuna connessione a svr99.xevbots.com o ad altri server esterni:
+// la lista dei token non esce mai dal tuo computer.
+// ---------------------------------------------------------------------
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "../utils/index.js";
-import { config } from "../config/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 
+// Se true, i token vengono verificati chiamando il loro stesso provider
+// (Facebook) solo per sapere se sono ancora validi. Nessun server di
+// gioco o servizio di terze parti riceve i token. Metti false per non
+// inviare i token neanche a Facebook (tutti i token letti vengono
+// considerati validi).
 const VERIFY_WITH_FACEBOOK = false;
 
-function resolvePositiveInt(value, fallback) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
-  return Math.floor(parsed);
-}
-
-const MAX_TOKENS_LIMIT = resolvePositiveInt(
-  config.tokenPoolSettings?.maxTokens,
-  200
-);
-const MAX_CONCURRENT_TOKENS = resolvePositiveInt(
-  config.tokenPoolSettings?.maxConcurrentMaxBots,
-  MAX_TOKENS_LIMIT
-);
-
+// Normalizza la lista dei token letta dal file. Supporta diversi formati:
+//   [ "TOKEN1", "TOKEN2" ]
+//   [ { "token": "TOKEN1" }, { "token": "TOKEN2" } ]
+//   "TOKEN1"   (un singolo token come testo)
+//   { "token": "TOKEN1" }
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
     return raw
@@ -41,28 +41,19 @@ function normalizeTokens(raw) {
 
 export default class TokenManager {
   constructor() {
-    this.tokens = [];
-    this.valid = [];
-    this.ut = {};
-    this.maxTokens = MAX_TOKENS_LIMIT;
-    this.maxConcurrent = MAX_CONCURRENT_TOKENS;
+    this.tokens = []; // lista completa letta dal file
+    this.valid = []; // token validi, solo in memoria
+    this.ut = {}; // indice -> nome account (in uso)
     this.load();
   }
 
+  // Legge la lista locale dei token. I token restano in memoria.
   load() {
     try {
       const raw = JSON.parse(fs.readFileSync(tokensFilePath, "utf-8"));
-      const normalized = normalizeTokens(raw);
-      if (normalized.length > this.maxTokens) {
-        logger.warn(
-          `TokenManager: trovati ${normalized.length} token, limitati ai primi ${this.maxTokens}`
-        );
-        this.tokens = normalized.slice(0, this.maxTokens);
-      } else {
-        this.tokens = normalized;
-      }
+      this.tokens = normalizeTokens(raw);
       logger.info(
-        `TokenManager: ${this.tokens.length}/${this.maxTokens} token letto/i (solo locale)`
+        `TokenManager: ${this.tokens.length} token letto/i (solo locale)`
       );
     } catch {
       this.tokens = [];
@@ -70,11 +61,15 @@ export default class TokenManager {
     }
   }
 
+  // Verifica i token senza inviare nulla a server di gioco.
   async checkTokens(callback) {
     let validCount = 0;
-    const poolSlice = this.tokens.slice(0, this.maxTokens);
     if (!VERIFY_WITH_FACEBOOK) {
-      this.valid = poolSlice.map((token, i) => ({
+      // Nome UNIVOCO per ogni token (token-0, token-1, ...): in questo
+      // modo il mass boost viene attivato e tracciato per OGNI singolo
+      // token (ognuno ha la sua voce in boost.json), invece di essere
+      // condiviso sotto un unico nome "token".
+      this.valid = this.tokens.map((token, i) => ({
         id: String(i),
         name: "token-" + i,
         token,
@@ -82,7 +77,7 @@ export default class TokenManager {
       validCount = this.valid.length;
     } else {
       const valid = [];
-      for (const token of poolSlice) {
+      for (const token of this.tokens) {
         const result = await verifyToken(token);
         if (result) {
           valid.push(result);
@@ -92,91 +87,42 @@ export default class TokenManager {
       this.valid = valid;
     }
     logger.info(
-      `TokenManager: ${validCount} token validi (cap ${this.maxTokens}, slot simultanei max ${this.maxConcurrent})`
+      `TokenManager: ${validCount} token validi (verificati in locale)`
     );
     if (typeof callback === "function") callback(validCount);
   }
 
-  getActiveCount() {
-    return Object.keys(this.ut).length;
-  }
-
+  // Assegna l'indice del prossimo token libero, o -1 se nessuno disponibile.
   t() {
-    if (this.getActiveCount() >= this.maxConcurrent) {
-      return -1;
-    }
-    const limit = Math.min(this.valid.length, this.maxTokens);
-    for (let i = 0; i < limit; i++) {
+    for (let i = 0; i < this.valid.length; i++) {
       if (!this.ut[i]) {
-        this.ut[i] = {
-          index: i,
-          name: this.valid[i].name,
-          assignedAt: Date.now(),
-          loggedIn: false,
-          boostRequested: false,
-        };
+        this.ut[i] = { name: this.valid[i].name };
         return i;
       }
     }
     return -1;
   }
 
-  releaseToken(index, cb) {
-    if (index !== undefined && index !== null && index !== -1) {
-      delete this.ut[index];
-    }
-    if (typeof cb === "function") cb();
+  releaseToken(index) {
+    delete this.ut[index];
   }
 
-  clearTokenUsage() {
-    this.ut = {};
-  }
+  clearTokenUsage() {}
 
-  requestLogin(index, cb) {
-    const entry = this.ut[index];
-    const tokenObj = this.valid[index];
-    if (!entry || !tokenObj) return;
-    entry.loggedIn = true;
-    logger.info(`TokenManager: login locale segnato per ${entry.name}`);
-    if (typeof cb === "function" && typeof this.buildLoginBuffer === "function") {
-      const buf = this.buildLoginBuffer(tokenObj);
-      if (Buffer.isBuffer(buf)) cb(buf);
-    }
-  }
-
-  buyMassBoost(index, cb) {
-    const entry = this.ut[index];
-    const tokenObj = this.valid[index];
-    if (!entry || !tokenObj) return;
-    entry.boostRequested = true;
-    logger.info(`TokenManager: mass boost richiesto per ${entry.name}`);
-    if (typeof cb === "function" && typeof this.buildMassBoostBuffer === "function") {
-      const buf = this.buildMassBoostBuffer(tokenObj);
-      if (Buffer.isBuffer(buf)) cb(buf);
-    }
-  }
-
-  setMassBoostExpire(index, cb) {
-    const entry = this.ut[index];
-    const tokenObj = this.valid[index];
-    if (!entry || !tokenObj) return;
-    if (typeof cb === "function" && typeof this.buildMassBoostExpireBuffer === "function") {
-      const buf = this.buildMassBoostExpireBuffer(tokenObj);
-      if (Buffer.isBuffer(buf)) cb(buf);
-    }
-  }
-
-  changeSkin(index, skinName, cb) {
-    const entry = this.ut[index];
-    const tokenObj = this.valid[index];
-    if (!entry || !tokenObj) return;
-    if (typeof cb === "function" && typeof this.buildSkinBuffer === "function") {
-      const buf = this.buildSkinBuffer(tokenObj, skinName);
-      if (Buffer.isBuffer(buf)) cb(buf);
-    }
-  }
+  // Le seguenti funzioni erano usate per pilotare il server esterno
+  // svr99.xevbots.com (mass boost, login, skin). Ora NON inviano nulla:
+  // se vuoi mantenere i token privati, queste azioni restano inattive.
+  requestLogin() {}
+  buyMassBoost() {}
+  setMassBoostExpire() {}
+  changeSkin() {}
 }
 
+// Verifica un singolo token contro Facebook.
+// - Se Facebook risponde con un errore, il token è da scartare.
+// - Se risponde con un id, il token è valido (il nome è opzionale).
+// - Se la rete non raggiunge Facebook, il token viene comunque
+//   considerato valido: meglio non perderlo per un problema di rete.
 async function verifyToken(token) {
   try {
     const res = await fetch(
