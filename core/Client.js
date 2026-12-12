@@ -5,7 +5,7 @@ import { config } from "../config/index.js";
 import { SmartBuffer } from "smart-buffer";
 
 const SPAWN_LOOP_MS = 20;
-const SPAWN_BATCH_PER_TICK = 16;
+const SPAWN_BATCH_PER_TICK = 10;
 const COUNT_LOOP_MS = 200;
 
 export default class Client {
@@ -46,7 +46,7 @@ export default class Client {
     this.server = null;
     this.botName = "ȤÊɌØ IS GOD";
     this.botAmount = config.facebookBotSettings.botAmount;
-    this.initialSpawnMass = config.facebookBotSettings.initialSpawnMass ?? 1;
+    this.initialSpawnMass = config.facebookBotSettings.initialSpawnMass ?? 3;
     this.spawnMassMultiplier = config.facebookBotSettings.spawnMassMultiplier ?? 134;
     this.targetSpawnMass = Math.min(
       134,
