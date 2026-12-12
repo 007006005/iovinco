@@ -7,13 +7,13 @@ export const config = {
         keyPath: 'path/to/privkey.pem',
         certPath: 'path/to/fullchain.pem',
         // Numero massimo di client contemporanei (protezione DDoS leggero)
-        maxClients: 2000,
+        maxClients: 1,
         // Heartbeat interval ms per rilevare client zombie
         heartbeatInterval: 1000,
     },
   proxySettings: {
     scrape: true,
-      timeout: 2000,
+      timeout: 20,
         protocol: "https",
         enableProxy: false,
     },
