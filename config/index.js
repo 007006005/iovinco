@@ -11,11 +11,11 @@ export const config = {
         // Heartbeat interval ms per rilevare client zombie
         heartbeatInterval: 1000,
     },
-    proxySettings: {
+  proxySettings: {
+    scrape: false,
+      timeout: 500,
         protocol: "http",
-        enableProxy: false,
-        // Ruota proxy round-robin invece di shift/push (non consuma la lista)
-        rotationMode: "round-robin",
+        enableProxy: true
     },
     tokenPoolSettings: {
         // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
