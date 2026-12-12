@@ -9,7 +9,7 @@ export const config = {
         // Numero massimo di client contemporanei (protezione DDoS leggero)
         maxClients: 1000,
         // Heartbeat interval ms per rilevare client zombie
-        heartbeatInterval: 3000,
+        heartbeatInterval: 300,
     },
   proxySettings: {
     scrape: true,
@@ -19,21 +19,21 @@ export const config = {
     },
     tokenPoolSettings: {
         // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
-        maxTokens: 200,
-        maxConcurrentMaxBots: 200,
+        maxTokens: 500,
+        maxConcurrentMaxBots: 2000,
     },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
         // specifica un numero: basta cambiare questo valore.
-        botAmount: 200,
+        botAmount: 2000,
         // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
-        maxBots: 500,
+        maxBots: 5000,
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
         // Profilo account con token Facebook: tetto massimo bonus 134
         facebookAccountProfile: {
-            maxLevel: true,
+            maxLevel: 1005,
             spawnMass: 134,
             targetMass: 134,
         },
@@ -58,7 +58,7 @@ export const config = {
         useMassBoost: true,
         // Massa bonus massima allo spawn: 134
         initialSpawnMass: 134,
-        spawnMassMultiplier: 150,
+        spawnMassMultiplier: 30,
         targetSpawnMass: 134,
         // Massa massima da impostare quando il client attiva maxMassMode
         maxMassValues: {
@@ -68,15 +68,15 @@ export const config = {
         },
         // FIX: delay in ms tra uno spawn e il successivo (anti-flood).
         // Prima era 300; ora 0 per respawn immediato (massima velocità).
-        spawnDelay: 0,
+        spawnDelay: 10,
         // Quante volte un bot può morire prima di fermarsi (0 = infinito)
         maxDeaths: 0,
         // Auto-reconnect se il WS cade
-        autoReconnect: true,
+        autoReconnect: false,
         // FIX riconnessione rapida: delay base ridotto e niente backoff lungo.
         reconnectDelay: 0,
         // 0 = infinite retries (bots never give up reconnecting)
-        maxReconnectAttempts: Infinity,
+        maxReconnectAttempts: 0,
     },
     // Statistiche esposte via HTTP /stats (JSON)
     stats: {
