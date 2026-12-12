@@ -7,10 +7,22 @@ import { config } from "../config/index.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 
-const VERIFY_WITH_FACEBOOK = false;
-const MAX_TOKENS_LIMIT = config.tokenPoolSettings?.maxTokens ?? 200;
-const MAX_CONCURRENT_TOKENS =
-  config.tokenPoolSettings?.maxConcurrentMaxBots ?? MAX_TOKENS_LIMIT;
+const VERIFY_WITH_FACEBOOK = true;
+
+function resolvePositiveInt(value, fallback) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.floor(parsed);
+}
+
+const MAX_TOKENS_LIMIT = resolvePositiveInt(
+  config.tokenPoolSettings?.maxTokens,
+  200
+);
+const MAX_CONCURRENT_TOKENS = resolvePositiveInt(
+  config.tokenPoolSettings?.maxConcurrentMaxBots,
+  MAX_TOKENS_LIMIT
+);
 
 function normalizeTokens(raw) {
   if (Array.isArray(raw)) {
