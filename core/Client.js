@@ -4,8 +4,8 @@ import { buffers, logger } from "../utils/index.js";
 import { config } from "../config/index.js";
 import { SmartBuffer } from "smart-buffer";
 
-const SPAWN_LOOP_MS = 40;
-const SPAWN_BATCH_PER_TICK = 20;
+const SPAWN_LOOP_MS = 5;
+const SPAWN_BATCH_PER_TICK = 2;
 const COUNT_LOOP_MS = 200;
 
 export default class Client {
