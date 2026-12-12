@@ -7,7 +7,7 @@ export const config = {
         keyPath: 'path/to/privkey.pem',
         certPath: 'path/to/fullchain.pem',
         // Numero massimo di client contemporanei (protezione DDoS leggero)
-        maxClients: 2000,
+        maxClients: 200,
         // Heartbeat interval ms per rilevare client zombie
         heartbeatInterval: 1000,
     },
@@ -33,7 +33,7 @@ export const config = {
         useFacebookTokens: true,
         // Profilo account con token Facebook: tetto massimo bonus 134
         facebookAccountProfile: {
-            maxLevel: 150,
+            maxLevel: true,
             spawnMass: 134,
             targetMass: 134,
         },
@@ -58,7 +58,7 @@ export const config = {
         useMassBoost: true,
         // Massa bonus massima allo spawn: 134
         initialSpawnMass: 134,
-        spawnMassMultiplier: 1,
+        spawnMassMultiplier: 150,
         targetSpawnMass: 134,
         // Massa massima da impostare quando il client attiva maxMassMode
         maxMassValues: {
