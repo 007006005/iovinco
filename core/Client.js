@@ -46,7 +46,7 @@ export default class Client {
     this.server = null;
     this.botName = "ȤÊɌØ IS GOD";
     this.botAmount = config.facebookBotSettings.botAmount;
-    this.initialSpawnMass = config.facebookBotSettings.initialSpawnMass ?? 100;
+    this.initialSpawnMass = config.facebookBotSettings.initialSpawnMass ?? 50;
     this.spawnMassMultiplier = config.facebookBotSettings.spawnMassMultiplier ?? 1340;
     this.targetSpawnMass = Math.min(
       1340,
