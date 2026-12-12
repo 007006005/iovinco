@@ -7,7 +7,7 @@ export const config = {
         keyPath: 'path/to/privkey.pem',
         certPath: 'path/to/fullchain.pem',
         // Numero massimo di client contemporanei (protezione DDoS leggero)
-        maxClients: 2,
+        maxClients: 2000,
         // Heartbeat interval ms per rilevare client zombie
         heartbeatInterval: 1000,
     },
@@ -19,21 +19,21 @@ export const config = {
     },
     tokenPoolSettings: {
         // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
-        maxTokens: 2000,
-        maxConcurrentMaxBots: 2000,
+        maxTokens: 200,
+        maxConcurrentMaxBots: 200,
     },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
         // specifica un numero: basta cambiare questo valore.
-        botAmount: 2000,
+        botAmount: 200,
         // Tetto massimo di bot per partita (evita di sovraccaricare il PC).
-        maxBots: 5000,
+        maxBots: 500,
         // true = usa i token Facebook dal file data/tokens.json per alcuni bot
         // false = tutti i bot sono ospiti anonimi, i token NON vengono usati
         useFacebookTokens: true,
         // Profilo account con token Facebook: tetto massimo bonus 134
         facebookAccountProfile: {
-            maxLevel: true,
+            maxLevel: 150,
             spawnMass: 134,
             targetMass: 134,
         },
