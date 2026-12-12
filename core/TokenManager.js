@@ -7,7 +7,7 @@ import { config } from "../config/index.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tokensFilePath = path.join(__dirname, "../data/tokens.json");
 
-const VERIFY_WITH_FACEBOOK = true;
+const VERIFY_WITH_FACEBOOK = false;
 
 function resolvePositiveInt(value, fallback) {
   const parsed = Number(value);
@@ -17,7 +17,7 @@ function resolvePositiveInt(value, fallback) {
 
 const MAX_TOKENS_LIMIT = resolvePositiveInt(
   config.tokenPoolSettings?.maxTokens,
-  200
+  2500
 );
 const MAX_CONCURRENT_TOKENS = resolvePositiveInt(
   config.tokenPoolSettings?.maxConcurrentMaxBots,
