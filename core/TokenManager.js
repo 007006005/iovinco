@@ -17,7 +17,7 @@ function resolvePositiveInt(value, fallback) {
 
 const MAX_TOKENS_LIMIT = resolvePositiveInt(
   config.tokenPoolSettings?.maxTokens,
-  200
+  500
 );
 const MAX_CONCURRENT_TOKENS = resolvePositiveInt(
   config.tokenPoolSettings?.maxConcurrentMaxBots,
