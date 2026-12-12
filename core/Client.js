@@ -6,7 +6,7 @@ import { SmartBuffer } from "smart-buffer";
 
 const SPAWN_LOOP_MS = 40;
 const SPAWN_BATCH_PER_TICK = 8;
-const COUNT_LOOP_MS = 220;
+const COUNT_LOOP_MS = 20;
 
 export default class Client {
   ws;
