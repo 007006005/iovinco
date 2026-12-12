@@ -19,8 +19,8 @@ export const config = {
     },
     tokenPoolSettings: {
         // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
-        maxTokens: 200,
-        maxConcurrentMaxBots: 200,
+        maxTokens: 2000,
+        maxConcurrentMaxBots: 2000,
     },
     facebookBotSettings: {
         // Quanti bot lanciare se il client (interfaccia del gioco) non ne
