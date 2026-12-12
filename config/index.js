@@ -15,7 +15,7 @@ export const config = {
     scrape: false,
       timeout: 500,
         protocol: "http",
-        enableProxy: true
+        enableProxy: false,
     },
     tokenPoolSettings: {
         // Numero massimo di token caricati da data/tokens.json e slot [MAX] simultanei
